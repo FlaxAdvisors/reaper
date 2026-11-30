@@ -35,13 +35,15 @@ iface swp3
 
 auto swp4
 iface swp4
-    alias "bang-fiesta mgmt"
-    bridge-access 2
+    alias "bang-fiesta mgmt (VLAN 4 tagged = corp, prepped)"
+    bridge-pvid 2
+    bridge-vids 4
 
 auto swp5
 iface swp5
-    alias "bang-siesta mgmt"
-    bridge-access 2
+    alias "bang-siesta mgmt + corp (VLAN 4 tagged)"
+    bridge-pvid 2
+    bridge-vids 4
 
 auto swp6
 iface swp6

@@ -1,6 +1,9 @@
+# corp = VLAN 4 tagged on mgmt (turtle-lorax swp5), as at lavergne
 BOOTPROTO='dhcp'
 STARTMODE='auto'
 ZONE=external
+ETHERDEVICE='mgmt'
+VLAN_ID='4'
 DHCLIENT_SET_DEFAULT_ROUTE='yes'
 DHCLIENT_ROUTE_PRIORITY='100'
 DHCLIENT_MODIFY_RESOLV_CONF='no'
