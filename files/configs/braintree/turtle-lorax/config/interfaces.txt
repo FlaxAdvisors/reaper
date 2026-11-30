@@ -198,11 +198,11 @@ iface swp42
     
 auto swp43
 iface swp43
-    bridge-access 24
+    bridge-access 25
     
 auto swp44
 iface swp44
-    bridge-access 24
+    bridge-access 25
 
 auto swp45
 iface swp45
