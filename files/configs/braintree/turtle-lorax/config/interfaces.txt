@@ -222,6 +222,7 @@ auto swp48
 iface swp48
     alias "corp uplink: ReadySpaces wifi bridge (VLAN 4, like LVQ turtle-rhythm swp48)"
     bridge-access 4
+    mstpctl-portbpdufilter yes
 
 ### Uplink ports ##############################################################
 
