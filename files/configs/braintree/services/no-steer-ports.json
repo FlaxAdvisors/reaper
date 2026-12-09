@@ -47,12 +47,12 @@
   {
     "switch": "turtle-lorax",
     "port": "swp45",
-    "reason": "vlan 4 bang-fiesta corp - not a blade slot, exclude from steering"
+    "reason": "vlan 4 corp access (spare) - not a blade slot, exclude from steering"
   },
   {
     "switch": "turtle-lorax",
     "port": "swp46",
-    "reason": "vlan 4 bang-siesta corp - not a blade slot, exclude from steering"
+    "reason": "vlan 4 corp access (spare) - not a blade slot, exclude from steering"
   },
   {
     "switch": "turtle-lorax",

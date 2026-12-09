@@ -73,7 +73,7 @@ bang_vrrp_priority:
   bang-fiesta: 110
   bang-siesta: 90
 
-# Per-family/phase data vlans on eth0 (temp parent until eth1 cabled).
+# Per-family/phase data vlans on eth0 (mezz P0; P1 is mgmt + corp on both bangs).
 # Mirrors eindhoven's vid/family/phase mapping; differs only in parent.
 vlans:
   - { vid: 16, family: leopard,      phase: triage, parent: eth0, cidr: 172.16.0.0/16, gateway_vip: 172.16.0.10, console: "{{ console_zerofast }}" }

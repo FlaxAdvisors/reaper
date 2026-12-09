@@ -1,8 +1,8 @@
 # MAC-pinned + physical-only. SUBSYSTEMS=="pci" excludes vlan subifs
 # (they share the parent MAC and would otherwise collide on the name).
 # Reference copy (apply_jumphost does not deploy it): install by hand.
-# Not PCI-keyed: pulling the Intel card on 2026-12-09 moved the ConnectX from 04:00 to 02:00, the
-# KERNELS== rules matched nothing (KERNELS also matches parent bridges) and fiesta booted with no mgmt.
+# Never PCI-keyed: a card pull renumbers the bus (2026-12-09 the ConnectX moved 04:00 -> 02:00, KERNELS==
+# rules matched nothing and fiesta booted with no mgmt). KERNELS also matches parent bridges.
 # Mellanox ConnectX-4 Lx: eth0 = lab data (rabbit-lorax Et32/2 trunk), mgmt = mezz P1 -> turtle-lorax swp4
 # (VLAN 2 untagged, corp = VLAN 4 tagged)
 SUBSYSTEM=="net", ACTION=="add", SUBSYSTEMS=="pci", ATTR{address}=="b8:ce:f6:d7:e7:f8", KERNEL=="eth*", NAME="eth0"

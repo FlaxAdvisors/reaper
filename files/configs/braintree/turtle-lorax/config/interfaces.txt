@@ -206,12 +206,12 @@ iface swp44
 
 auto swp45
 iface swp45
-    alias "spare (was bang-fiesta corp, Intel card retired 2026-12-09)"
+    alias "spare (VLAN 4 corp access)"
     bridge-access 4
     
 auto swp46
 iface swp46
-    alias "bang-siesta corp (VLAN 4)"
+    alias "spare (VLAN 4 corp access)"
     bridge-access 4
     
 auto swp47
