@@ -7,6 +7,6 @@
 # this only selects whether alembic runs.
 apply_flax_stack_is_primary: false
 
-# WAN (2026-11-18): single uplink = corp (own NIC, turtle-lorax swp46, VLAN 4 to the
-# ReadySpaces wifi bridge on swp48), DHCP default at metric 100. No wlan0 backup any
+# WAN (2026-11-18, moved 2026-11-30): single uplink = corp (VLAN 4 tagged on mgmt, turtle-lorax
+# swp5, to the ReadySpaces wifi bridge on swp48), DHCP default at metric 100. No wlan0 backup any
 # more (dongles pulled), so wan-failover stays at the site default (off).

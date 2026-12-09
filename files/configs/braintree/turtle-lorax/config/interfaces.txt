@@ -35,7 +35,7 @@ iface swp3
 
 auto swp4
 iface swp4
-    alias "bang-fiesta mgmt (VLAN 4 tagged = corp, prepped)"
+    alias "bang-fiesta mgmt + corp (VLAN 4 tagged)"
     bridge-pvid 2
     bridge-vids 4
 
@@ -206,7 +206,7 @@ iface swp44
 
 auto swp45
 iface swp45
-    alias "bang-fiesta corp (VLAN 4)"
+    alias "spare (was bang-fiesta corp, Intel card retired 2026-12-09)"
     bridge-access 4
     
 auto swp46

@@ -12,10 +12,8 @@ devices:
   - {name: rs-bridge, kind: uplink, note: "ReadySpaces wifi, MAC-NAT client bridge · both bangs' only WAN"}
 links:
   - {a: "turtle-lorax:swp48", b: "rs-bridge:LAN", speed: 1G, note: "access 4 (corp)"}
-  - {a: "bang-fiesta:corp", b: "turtle-lorax:swp45", speed: 1G, note: "access 4 · DHCP 10.12.40.0/22"}
-  - {a: "bang-siesta:corp", b: "turtle-lorax:swp46", speed: 1G, note: "access 4 · DHCP 10.12.40.0/22"}
-  - {a: "bang-fiesta:mgmt", b: "turtle-lorax:swp4", speed: 1G, note: "access 2"}
-  - {a: "bang-siesta:mgmt", b: "turtle-lorax:swp5", speed: 1G, note: "access 2"}
+  - {a: "bang-fiesta:mgmt", b: "turtle-lorax:swp4", speed: 1G, note: "mezz P1 · untagged 2 · tagged 4 = corp (DHCP 10.12.40.0/22)"}
+  - {a: "bang-siesta:mgmt", b: "turtle-lorax:swp5", speed: 1G, note: "07:00.1 · untagged 2 · tagged 4 = corp (DHCP 10.12.40.0/22)"}
   - {a: "bang-fiesta:eth0", b: "rabbit-lorax:Et32/2", speed: 10G, note: "native 2 (bang BMC NC-SI), tagged 4, 8, 16-31"}
   - {a: "bang-siesta:eth0", b: "rabbit-lorax:Et32/4", speed: 10G, note: "native 2 (bang BMC NC-SI), tagged 4, 8, 16-31"}
   - {a: "rabbit-fiesta:eth0", b: "turtle-lorax:swp3", speed: 1G, note: "access 2 · SONiC eth0 + BMC on one OOB cable"}
