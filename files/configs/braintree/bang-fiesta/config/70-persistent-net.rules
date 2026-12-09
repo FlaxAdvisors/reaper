@@ -1,8 +1,9 @@
+# MAC-pinned + physical-only. SUBSYSTEMS=="pci" excludes vlan subifs
+# (they share the parent MAC and would otherwise collide on the name).
 # Reference copy (apply_jumphost does not deploy it): install by hand.
-# mgmt = ConnectX 04:00.1 (mezz P1) -> turtle-lorax swp4 (VLAN 2 untagged, corp = VLAN 4 tagged), since 2026-12-09.
-# Intel 01:00 (eth2/eth3) retired: it was mgmt -> swp4 and corp -> swp45.
-SUBSYSTEM=="net", ACTION=="add", DRIVERS=="?*", KERNELS=="0000:04:00.0", ATTR{dev_id}=="0x0", ATTR{type}=="1", KERNEL=="eth*", NAME="eth0"
-SUBSYSTEM=="net", ACTION=="add", DRIVERS=="?*", KERNELS=="0000:04:00.1", ATTR{dev_id}=="0x0", ATTR{type}=="1", KERNEL=="eth*", NAME="mgmt"
-SUBSYSTEM=="net", ACTION=="add", DRIVERS=="?*", KERNELS=="0000:01:00.0", ATTR{dev_id}=="0x0", ATTR{type}=="1", KERNEL=="eth*", NAME="eth2"
-SUBSYSTEM=="net", ACTION=="add", DRIVERS=="?*", KERNELS=="0000:01:00.1", ATTR{dev_id}=="0x0", ATTR{type}=="1", KERNEL=="eth*", NAME="eth3"
-
+# Not PCI-keyed: pulling the Intel card on 2026-12-09 moved the ConnectX from 04:00 to 02:00, the
+# KERNELS== rules matched nothing (KERNELS also matches parent bridges) and fiesta booted with no mgmt.
+# Mellanox ConnectX-4 Lx: eth0 = lab data (rabbit-lorax Et32/2 trunk), mgmt = mezz P1 -> turtle-lorax swp4
+# (VLAN 2 untagged, corp = VLAN 4 tagged)
+SUBSYSTEM=="net", ACTION=="add", SUBSYSTEMS=="pci", ATTR{address}=="b8:ce:f6:d7:e7:f8", KERNEL=="eth*", NAME="eth0"
+SUBSYSTEM=="net", ACTION=="add", SUBSYSTEMS=="pci", ATTR{address}=="b8:ce:f6:d7:e7:f9", KERNEL=="eth*", NAME="mgmt"
