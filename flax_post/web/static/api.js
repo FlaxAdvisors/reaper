@@ -37,11 +37,20 @@ export async function postFinish(body) {
   return { status: r.status, ...(await r.json()) };
 }
 export async function postRack(which, body) {   // which: 'rack-preview' | 'finish-rack'
-  const r = await fetch('/api/v1/orders/' + which, {
-    method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(body),
-  });
-  return { status: r.status, ...(await r.json()) };
+  let r;
+  try {
+    r = await fetch('/api/v1/orders/' + which, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+  } catch (e) {
+    return { status: 0, ok: false, reason: 'no answer from the server (' + e + '); check the archive before retrying' };
+  }
+  try {
+    return { status: r.status, ...(await r.json()) };
+  } catch (e) {   // an HTML 504 from the proxy: the archive may have landed anyway
+    return { status: r.status, ok: false, reason: 'error ' + r.status + ' (not a JSON answer); check the archive, a re-Finish replaces it' };
+  }
 }
 // includeFinished: finished orders too (the header/drawer label refill index).
 export async function fetchOrders(includeFinished) {

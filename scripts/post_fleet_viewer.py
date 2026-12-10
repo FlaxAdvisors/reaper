@@ -739,6 +739,14 @@ def fetch_archive_rack_devices(order, rack):
                       "ORDER BY d.ou DESC,d.pos", _DEV_COLS)
 
 
+def fetch_archive_rack_bmc_macs(order, rack):
+    """{pos: BMC MAC} of one archived rack (one query)."""
+    rows = _psql_rows("SELECT pos,mac FROM rackpost.order_mac WHERE "
+                      f"order_id='{_sql_lit(order)}' AND rack='{_sql_lit(rack)}' AND role='bmc' "
+                      "ORDER BY pos", ["pos", "mac"])
+    return {r["pos"]: r["mac"] for r in rows}
+
+
 def _rack_of(racks, rack):
     """(that rack's row, 'rack i of M') from one order's racks, or (None, '')."""
     for r in racks:
@@ -842,12 +850,15 @@ def _device_table(rows, with_order=False):
             f"<th>final verdict</th><th>closed</th><th>tool</th></tr></thead><tbody>{body}</tbody></table>")
 
 
-def _group_key(kv, racks_by_order):
-    """Order the customer page keeps: by order, then sales order and rack index for post
-    racks (loose groups keep their closed-at order, stably)."""
+def _group_key(kv, racks_by_order, order_pos):
+    """Order the customer page keeps: orders by closed-at (newest first, as the rows come),
+    and inside an order its loose groups first (stably), then its racks by sales order and
+    rack index."""
     (order, rack), devs = kv
     krow, _ = _rack_of(racks_by_order.get(order, []), rack)
-    return (order, devs[0].get("sales") or "", int(krow["rack_index"]) if krow else 0)
+    if not krow:
+        return (order_pos[order], 0, "", 0)
+    return (order_pos[order], 1, devs[0].get("sales") or "", int(krow["rack_index"]))
 
 
 def render_archive_page(customer="", q=""):
@@ -871,7 +882,11 @@ def render_archive_page(customer="", q=""):
             racks_by_order.setdefault(k["order_id"], []).append(k)
         parts = [f"<h3>{_esc(customer)}</h3>"]
         shown = None
-        for (order, rack), devs in sorted(groups.items(), key=lambda kv: _group_key(kv, racks_by_order)):
+        order_pos = {}
+        for (o, _r) in groups:
+            order_pos.setdefault(o, len(order_pos))
+        for (order, rack), devs in sorted(groups.items(),
+                                          key=lambda kv: _group_key(kv, racks_by_order, order_pos)):
             sales = devs[0].get("sales")
             docs = fetch_archive_files(order, rack, docs_only=True)
             doc_links = " &middot; ".join(_file_link(order, rack, d, docs) for d in docs)
@@ -1010,6 +1025,7 @@ def render_archive_rack_page(order, rack):
     cols = elev.get("columns") or ["L", "C", "R"]
     slots = elev.get("slots") or {}
     devs = {d["pos"]: d for d in fetch_archive_rack_devices(order, rack)}
+    bmcs = fetch_archive_rack_bmc_macs(order, rack)
     cells = []
     for ou in elev.get("rows") or []:
         if ou is None:
@@ -1024,10 +1040,16 @@ def render_archive_rack_page(order, rack):
                 cells.append(f'<div class="tile empty"><b>{_esc(label)}</b><br>'
                              f"<span class='dim mono'>{_esc(serial) or '&mdash;'}</span></div>")
                 continue
-            cls = _verdict_span(d["final_verdict"]).split('"')[1]
+            v = d["final_verdict"] or ""
+            note = ""
+            if v.lower() == "pass (not clean)":        # a pass with a caveat, not a failure
+                v, note = "pass", " <span class='dim'>not clean</span>"
+            cls = _verdict_span(v).split('"')[1]
+            mac = bmcs.get(key)
             cells.append(f'<div class="tile {"bad" if cls == "bad" else "ok" if cls == "ok" else "empty"}">'
                          f"<b>{_esc(label)}</b><br>{_device_link(d, serial or key)}<br>"
-                         f"{_verdict_span(d['final_verdict'])}</div>")
+                         + (f"<span class='dim mono'>{_esc(mac)}</span><br>" if mac else "")
+                         + f"{_verdict_span(v)}{note}</div>")
     docs = fetch_archive_files(order, krow["rack"], docs_only=True)
     doc_links = " &middot; ".join(_file_link(order, krow["rack"], p, docs) for p in docs)
     customer = next((d["customer"] for d in devs.values()), "")

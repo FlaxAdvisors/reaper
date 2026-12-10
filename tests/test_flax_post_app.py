@@ -750,3 +750,12 @@ def test_rack_preview_paste_with_tab_only_bottom_row_accepted(client, monkeypatc
     paste = "SN1\t\t\n" + "\t\t\n" * 14 + "\t\t"
     r = client.post("/api/v1/orders/rack-preview", json=_rack_body(grid=None, paste=paste))
     assert r.status_code == 200 and len(r.json()["slots"]) == 48
+
+
+def test_nginx_finish_locations_have_a_long_read_timeout():
+    from pathlib import Path
+    t = (Path(__file__).resolve().parents[1] / "roles/apply_flax_post/templates/"
+         "flax-post-nginx.conf.j2").read_text()
+    loc = t[t.index("location ~ ^/api/v1/orders/(finish|finish-rack)$"):]
+    loc = loc[:loc.index("\n    }")]
+    assert "proxy_read_timeout 600s" in loc and "proxy_pass" in loc and "X-Forwarded-Proto" in loc

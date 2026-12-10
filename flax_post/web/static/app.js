@@ -679,7 +679,14 @@ function App() {
       if (r.ok) {
         const a = r.archived || {}; const n = a.artifacts_not_stored || 0;
         f.msg = `archived ${a.devices || 0} devices` + (n ? ` · ${n} artifacts not stored` : '');
-      } else if (r.blockers) { f.msg = `${r.blockers.length} blocked`; }
+      } else if (r.blockers) {
+        f.msg = `${r.blockers.length} blocked`;
+        if (f.preview) {      // draw them into the grid the operator is looking at
+          const why = {}; for (const b of r.blockers) why[b.pos] = b.why;
+          f.preview = { ...f.preview, blockers: r.blockers,
+            slots: f.preview.slots.map(s => (s.pos in why) ? { ...s, status: 'blocked', why: why[s.pos] } : s) };
+        }
+      }
       else f.msg = r.reason || ('error ' + r.status);
     },
     finWhen(t) { if (!t) return ''; const d = new Date(t * 1000); return isNaN(d) ? '' : d.toISOString().slice(0, 16).replace('T', ' '); },

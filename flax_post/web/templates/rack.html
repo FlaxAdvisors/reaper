@@ -236,13 +236,13 @@
         </div>
         <div v-else-if="modal?.kind==='finishRack'">
           <div class="asg fin-form">
-            <input class="fld" name="rack-order" list="rack-orders" v-model="finRack.order" placeholder="order">
+            <input class="fld" name="rack-order" list="rack-orders" v-model="finRack.order" @input="finRack.preview = null" placeholder="order">
             <datalist id="rack-orders"><option v-for="o in openOrders" :value="o.order_no"></option></datalist>
-            <input class="fld" name="rack-sales" v-model="finRack.sales" placeholder="sales">
-            <input class="fld rk-n" name="rack-index" type="number" min="1" v-model="finRack.rack_index" placeholder="rack #">
-            <input class="fld" name="rack-sn" v-model="finRack.rack_sn" placeholder="rack SN">
+            <input class="fld" name="rack-sales" v-model="finRack.sales" @input="finRack.preview = null" placeholder="sales">
+            <input class="fld rk-n" name="rack-index" type="number" min="1" v-model="finRack.rack_index" @input="finRack.preview = null" placeholder="rack #">
+            <input class="fld" name="rack-sn" v-model="finRack.rack_sn" @input="finRack.preview = null" placeholder="rack SN">
           </div>
-          <textarea class="fld rk-paste" name="rack-paste" v-model="finRack.paste" rows="6" placeholder="copy the LEFT/CENTER/RIGHT columns, 16 rows"></textarea>
+          <textarea class="fld rk-paste" name="rack-paste" v-model="finRack.paste" @input="finRack.preview = null" rows="6" placeholder="copy the LEFT/CENTER/RIGHT columns, 16 rows"></textarea>
           <div class="m-actions"><button :disabled="finRack.busy" @click="previewRack()">Preview</button></div>
           <div class="rk-grid" v-if="finRack.preview">
             <p class="m-sub">customer <b>{{finRack.preview.customer || '—'}}</b> · {{finRack.preview.blockers.length}} blocked</p>

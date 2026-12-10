@@ -356,6 +356,8 @@ def _fake_archive(monkeypatch, devs=(_ADEV,), racks=()):
             return [dict(d) for d in devs] if hit else []
         if "GROUP BY customer" in query:
             return [{"customer": "F4", "orders": "1", "devices": str(len(devs)), "last_closed": "2026-10-30"}]
+        if query.startswith("SELECT pos,mac FROM rackpost.order_mac"):
+            return [{"pos": "37L", "mac": "02:fe:00:00:00:37"}]
         if "FROM rackpost.order_mac" in query:
             return [{"role": "bmc", "mac": "88:e9:a4:77:de:38"}]
         if "FROM rackpost.order_component" in query:
@@ -552,3 +554,22 @@ def test_device_page_links_back_to_rack(monkeypatch):
     _fake_archive(monkeypatch, [dict(_RDEV[0], customer="F4")], racks=[_RACK])
     dev = pfv.render_archive_device_page("ORD-T", "RACK-T1", "37L")
     assert "/archive/rack?order=ORD-T&amp;rack=RACK-T1" in dev
+
+
+def test_rack_tile_shows_bmc_mac_and_pass_not_clean_is_ok(monkeypatch):
+    devs = [dict(_RDEV[0], final_verdict="pass (not clean)"), _RDEV[1]]
+    seen = _fake_archive(monkeypatch, devs, racks=[_RACK, _RACK2])
+    body = pfv.render_archive_rack_page("ORD-T", "RACK-T1")
+    assert "02:fe:00:00:00:37" in body
+    assert any(q.startswith("SELECT pos,mac FROM rackpost.order_mac") and "role='bmc'" in q for q in seen)
+    t = body[body.index("SN37L"):]
+    t = t[:t.index("</div>")]
+    assert "<span class=\"ok\">pass</span>" in t and "not clean" in t and "bad" not in t
+
+
+def test_customer_page_keeps_closed_at_order_across_orders(monkeypatch):
+    new = dict(_RDEV[0], customer="F4", order_id="ORD-NEW", rack="", sales="")
+    old = dict(_RDEV[0], customer="F4", order_id="ORD-A-OLD", rack="", sales="")
+    _fake_archive(monkeypatch, [new, old])      # rows arrive closed_at DESC
+    cust = pfv.render_archive_page(customer="F4")
+    assert cust.index("ORD-NEW") < cust.index("ORD-A-OLD")
