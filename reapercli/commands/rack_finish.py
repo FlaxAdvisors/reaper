@@ -19,6 +19,10 @@ from reapercli.lib.sites import ScopeError, resolve_scope
 DEFAULT_POST_PORT = 8446
 
 
+class CallFailed(Exception):
+    """flax-post / flax-control did not answer; the server may still have finished."""
+
+
 def _vip_guard(site, ctx):
     sh = site_hosts(site, ctx.root, ctx.hostname)
     holder = vip_holder(sh, ctx.runner)
@@ -35,18 +39,30 @@ def _post_url(site) -> str:
     return f"http://127.0.0.1:{port}"
 
 
-def _call(opener, method, url, body=None):
+def _tally(slots) -> str:
+    n = {"done": 0, "blocked": 0, "empty": 0}
+    for t in slots if isinstance(slots, list) else []:
+        st = t.get("status") if isinstance(t, dict) else None
+        if st in n:
+            n[st] += 1
+    return f"{n['done']} done, {n['blocked']} blocked, {n['empty']} empty"
+
+
+def _call(opener, method, url, body=None, timeout=120):
     data = json.dumps(body).encode() if body is not None else None
     req = urllib.request.Request(url, data=data, method=method,
                                  headers={"Content-Type": "application/json"})
     try:
-        with opener.open(req, timeout=120) as r:
+        with opener.open(req, timeout=timeout) as r:
             return r.status, json.loads(r.read() or b"{}")
     except urllib.error.HTTPError as e:
         try:
             return e.code, json.loads(e.read() or b"{}")
         except ValueError:
             return e.code, {}
+    except (urllib.error.URLError, OSError, TimeoutError) as e:
+        raise CallFailed(f"{method} {url} failed: {getattr(e, 'reason', e)}; the server may "
+                      "still have finished: check the archive, re-running replaces") from None
 
 
 def _blockers(js) -> list:
@@ -73,6 +89,14 @@ def _remove(a, site, opener) -> int:
 
 
 def run(argv: list, ctx, opener=None, guard=None) -> int:
+    try:
+        return _run(argv, ctx, opener, guard)
+    except CallFailed as e:
+        print(f"FAIL: {e}")
+        return 1
+
+
+def _run(argv: list, ctx, opener=None, guard=None) -> int:
     sites, rest = resolve_scope(argv, ctx.root, ctx.home)
     if len(sites) != 1:
         raise ScopeError("reaper rack-finish: name one site")
@@ -106,12 +130,11 @@ def run(argv: list, ctx, opener=None, guard=None) -> int:
             print(f"rack {idx}  {rack['rack_sn']}  BLOCKED (tab {rack['tab']}):")
             print("\n".join(_blockers(js)))
             return 1
-        n = js.get("slots")
-        n = len(n) if isinstance(n, (list, dict)) else n
-        print(f"rack {idx}  {rack['rack_sn']}  {n} done")
+        print(f"rack {idx}  {rack['rack_sn']}  {_tally(js.get('slots'))}")
         if a.dry_run:
             continue
-        code, js = _call(opener, "POST", f"{base}/api/v1/orders/finish-rack", body)
+        code, js = _call(opener, "POST", f"{base}/api/v1/orders/finish-rack", body,
+                         timeout=600)
         if code != 200 or not js.get("ok"):
             print(f"rack {idx}  {rack['rack_sn']}  FINISH FAILED ({code}):")
             print("\n".join(_blockers(js)))

@@ -264,6 +264,9 @@ def archived_racks(order_no, *, base_url=None, opener=urllib.request.urlopen) ->
     try:
         with opener(urllib.request.Request(url), timeout=30) as r:
             return json.loads(r.read() or b"{}").get("racks") or []
+    except urllib.error.HTTPError as e:
+        raise FinishError(400 if e.code == 400 else 502,
+                          "flax-control racks read failed: %s" % e) from None
     except (urllib.error.URLError, OSError, ValueError) as e:
         raise FinishError(502, "flax-control racks read failed: %s" % e) from None
 

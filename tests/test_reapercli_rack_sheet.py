@@ -64,3 +64,36 @@ def test_tab_out_of_range(tmp_path):
     make_book(f)
     with pytest.raises(ValueError, match="2 tabs"):
         rack_sheet.read_tabs(f, [3])
+
+
+def test_read_tabs_stdlib_inline_and_rich_strings(tmp_path):
+    """Hand-built package: inline strings, rich-text shared strings, sheet order from the
+    workbook rels (not the file names), a numeric B1 refused."""
+    import zipfile
+    ns = 'xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"'
+    rns = 'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"'
+    f = tmp_path / "h.xlsx"
+    sst = (f'<sst {ns}><si><t>LEFT</t></si><si><r><t>CEN</t></r><r><t>TER</t></r></si>'
+           '<si><t>RIGHT</t></si><si><t>00123</t></si></sst>')
+
+    def sheet(b1):
+        return (f'<worksheet {ns}><sheetData><row r="1">{b1}</row><row r="4">'
+                '<c r="A4" t="s"><v>0</v></c><c r="B4" t="s"><v>1</v></c><c r="C4" t="s"><v>2</v></c>'
+                '</row><row r="5"><c r="A5" t="inlineStr"><is><t> X1 </t></is></c>'
+                '<c r="C5"><v>42</v></c></row></sheetData></worksheet>')
+    with zipfile.ZipFile(f, "w") as z:
+        z.writestr("xl/workbook.xml", f'<workbook {ns} {rns}><sheets>'
+                   '<sheet name="Second" sheetId="2" r:id="rId9"/>'
+                   '<sheet name="First" sheetId="1" r:id="rId8"/></sheets></workbook>')
+        z.writestr("xl/_rels/workbook.xml.rels",
+                   '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+                   '<Relationship Id="rId9" Target="worksheets/sheet1.xml"/>'
+                   '<Relationship Id="rId8" Target="/xl/worksheets/sheet2.xml"/></Relationships>')
+        z.writestr("xl/sharedStrings.xml", sst)
+        z.writestr("xl/worksheets/sheet1.xml", sheet('<c r="B1" t="s"><v>3</v></c>'))
+        z.writestr("xl/worksheets/sheet2.xml", sheet('<c r="B1"><v>123</v></c>'))
+    [t] = rack_sheet.read_tabs(f, [1])
+    assert t["title"] == "Second" and t["rack_sn"] == "00123"
+    assert t["grid"][0] == ["X1", "", "42"] and t["grid"][1] == ["", "", ""]
+    with pytest.raises(ValueError, match="First.*B1"):
+        rack_sheet.read_tabs(f, [2])

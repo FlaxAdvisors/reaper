@@ -297,3 +297,25 @@ def test_archived_racks_reads_control_and_maps_errors():
     with pytest.raises(finish.FinishError) as e:
         finish.archived_racks("RRORD-T", base_url="http://x", opener=bad)
     assert e.value.status == 502
+
+
+def test_archived_racks_passes_a_control_400_through():
+    def bad(req, timeout=None):
+        raise urllib.error.HTTPError(req.full_url, 400, "bad order", {}, None)
+    with pytest.raises(finish.FinishError) as e:
+        finish.archived_racks("RRORD-T", base_url="http://x", opener=bad)
+    assert e.value.status == 400
+
+    def boom(req, timeout=None):
+        raise urllib.error.HTTPError(req.full_url, 500, "oops", {}, None)
+    with pytest.raises(finish.FinishError) as e:
+        finish.archived_racks("RRORD-T", base_url="http://x", opener=boom)
+    assert e.value.status == 502
+
+
+def test_rack_payload_passes_order_archive_rows():
+    from flax_control import order_archive
+    p, _elev = _rack_payload()
+    key, rows = order_archive._rows(p)
+    assert key["rack"] == "RACK-T1" and key["rack_index"] == 1 and key["sales"] == "S"
+    assert {r[4] for r in rows["order_device"]} == {"37L", "07R"}
