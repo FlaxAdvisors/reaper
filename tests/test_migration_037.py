@@ -73,6 +73,6 @@ def test_037_installed_grants():
         rows = c.execute(
             "SELECT table_name, grantee, privilege_type FROM information_schema.role_table_grants"
             " WHERE table_schema = 'rackpost' AND grantee <> current_user").fetchall()
-    # 040 adds order_artifact under the same single-writer grant
-    assert set(rows) == {(t, "flax_control", p) for t in TABLES + ("order_artifact",)
+    # 040 adds order_artifact, 045 order_rack, under the same single-writer grant
+    assert set(rows) == {(t, "flax_control", p) for t in TABLES + ("order_artifact", "order_rack")
                          for p in ("SELECT", "INSERT", "DELETE")}

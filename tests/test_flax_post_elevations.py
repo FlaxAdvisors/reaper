@@ -50,3 +50,14 @@ def test_expand_rejects_unknown_template_and_wrong_columns():
         elevations.expand("nope", _grid())
     with pytest.raises(ValueError, match="3 columns"):
         elevations.expand("ocp-48-3x16", [r[:2] for r in _grid()])
+
+
+def test_parse_paste_keeps_tab_only_rows_and_trailing_tab():
+    # an Excel copy of an empty bottom row is "\t\t", not an empty line
+    text = "SN1\t\t\n" + "\t\t\n" * 14 + "\t\t"
+    rows = elevations.parse_paste(text)
+    assert len(rows) == 16 and rows[0] == ["SN1", "", ""] and rows[15] == ["", "", ""]
+    # only truly empty trailing lines are dropped
+    assert len(elevations.parse_paste(text + "\n\n")) == 16
+    # a trailing tab on the last cell is kept as an empty cell
+    assert elevations.parse_paste("a\tb\t\n") == [["a", "b", ""]]

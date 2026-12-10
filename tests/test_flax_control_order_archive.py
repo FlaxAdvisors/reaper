@@ -416,3 +416,38 @@ def test_routes_racks_and_delete(conn):
     assert c.delete("/api/v1/order-archive", params=p).status_code == 404
     order_archive.replace({**_rack_payload(), "closed_by": "rackpost"})
     assert c.delete("/api/v1/order-archive", params=p).status_code == 409
+
+
+def test_rack_index_unique_violation_maps_to_conflict(conn, monkeypatch):
+    # a race past _check_racks: the UNIQUE (order_id, sales, rack_index) is the backstop
+    order_archive.replace(_rack_payload("RACK-T1", serials=("SN-A1",)))
+    monkeypatch.setattr(order_archive, "_check_racks", lambda c, k: None)
+    with pytest.raises(order_archive.RackConflict):
+        order_archive.replace(_rack_payload("RACK-T2", serials=("SN-B1",)))
+    assert conn.execute("SELECT count(*) FROM rackpost.order_device WHERE order_id = %s "
+                        "AND rack = 'RACK-T2'", (ORDER,)).fetchone()[0] == 0
+
+
+def test_replace_and_delete_take_the_order_lock(conn, monkeypatch):
+    seen = []
+    real = order_archive._lock_order
+    monkeypatch.setattr(order_archive, "_lock_order",
+                        lambda c, oid: (seen.append(oid), real(c, oid)))
+    order_archive.replace(_rack_payload())
+    order_archive.delete_rack(ORDER, "RACK-T1")
+    assert seen == [ORDER, ORDER]
+
+
+def test_delete_rack_with_only_an_order_rack_row(conn):
+    order_archive.replace(_rack_payload())
+    conn.execute("DELETE FROM rackpost.order_device WHERE order_id = %s", (ORDER,))
+    assert order_archive.delete_rack(ORDER, "RACK-T1") == {"devices": 0}
+    assert conn.execute("SELECT count(*) FROM rackpost.order_rack WHERE order_id = %s",
+                        (ORDER,)).fetchone()[0] == 0
+
+
+def test_rack_key_shape_matches_spec():
+    for ok in ("", "a", "RACK-T1", "00001831", "r.1_x"):
+        assert order_archive.RACK_RE.fullmatch(ok), ok
+    for bad in ("..", "-x", ".x", "_x", "x" * 65, "A"):
+        assert not order_archive.RACK_RE.fullmatch(bad), bad

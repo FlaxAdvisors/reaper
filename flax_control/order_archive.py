@@ -28,12 +28,14 @@ import re
 import zlib
 from datetime import datetime
 
+from psycopg.errors import UniqueViolation
+
 from .db import get_pool
 from .order_reservations import BadMac, _mac_hex
 
 ORDER_RE = re.compile(r"[A-Za-z0-9._-]{1,64}")
 # '' = a loose order, one letter = a rackpost rack, 2+ chars = a rack serial number (Post)
-RACK_RE = re.compile(r"[a-z]?|[A-Za-z0-9._-]{2,64}")
+RACK_RE = re.compile(r"[a-z]?|[A-Za-z0-9][A-Za-z0-9._-]{1,63}")
 SLOT_RE = re.compile(r"(\d{2})([A-Z])")
 SALES_RE = re.compile(r"[A-Za-z0-9._-]{0,64}")
 MAC_ROLES = ("host", "bmc", "iom1", "iom2", "fabric_a", "fabric_b", "switch")
@@ -315,13 +317,29 @@ def _check_racks(conn, key: dict) -> None:
             raise RackConflict(f"order {oid} has rack archives; refusing a loose Post archive")
 
 
+def _lock_order(conn, order_id: str) -> None:
+    """Serialise every archive write of one order (the rack checks are read-then-write)."""
+    conn.execute("SELECT pg_advisory_xact_lock(hashtext(%s))", ("rackpost:" + order_id,))
+
+
 def replace(payload: dict) -> dict:
     """Replace (order_id, rack)'s archive rows with the payload's, in one transaction.
     -> {"devices": n, "components": n, "macs": n, "rungs": n, "artifacts": n stored,
     "artifacts_not_stored": n}. BadValue before any DB
     access."""
     key, rows = _rows(payload)
+    try:
+        return _replace(key, rows)
+    except UniqueViolation as e:
+        if "rack_index" in (e.diag.constraint_name or ""):
+            raise RackConflict(f"another rack already holds index {key.get('rack_index')} of "
+                               f"sales {key.get('sales')} in order {key['order_id']}") from e
+        raise
+
+
+def _replace(key: dict, rows: dict) -> dict:
     with get_pool().connection() as conn, conn.transaction():
+        _lock_order(conn, key["order_id"])
         prior = {r[0] for r in conn.execute(
             "SELECT DISTINCT closed_by FROM rackpost.order_device "
             "WHERE order_id = %(order_id)s AND rack = %(rack)s", key).fetchall()}
@@ -369,10 +387,13 @@ def delete_rack(order_id: str, rack: str) -> dict:
         raise BadValue(f"not a rack serial number: {rack!r}")
     key = {"order_id": order_id, "rack": rack}
     with get_pool().connection() as conn, conn.transaction():
+        _lock_order(conn, order_id)
         by = [r[0] for r in conn.execute(
             "SELECT closed_by FROM rackpost.order_device "
             "WHERE order_id = %(order_id)s AND rack = %(rack)s", key).fetchall()]
-        if not by:
+        if not by and not conn.execute(
+                "SELECT 1 FROM rackpost.order_rack WHERE order_id = %(order_id)s "
+                "AND rack = %(rack)s", key).fetchone():
             raise NotFound(f"order {order_id} has no archived rack {rack}")
         if any(b != "post" for b in by):
             raise CrossTool(f"order {order_id} rack {rack} was not closed by post; "

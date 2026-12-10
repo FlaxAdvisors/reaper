@@ -736,3 +736,17 @@ def test_rack_preview_accepts_paste(client, monkeypatch):
     paste = "SN1\t\t\n" + "\t\t\n" * 15
     r = client.post("/api/v1/orders/rack-preview", json=_rack_body(grid=None, paste=paste))
     assert r.status_code == 200 and r.json()["slots"][0]["serial"] == "SN1"
+
+
+def test_rack_preview_paste_missing_top_row_refused_not_padded(client, monkeypatch):
+    _rack_world(monkeypatch)
+    paste = "SN1\t\t\n" + "\t\t\n" * 14      # 15 rows: the top row of the sheet was not copied
+    r = client.post("/api/v1/orders/rack-preview", json=_rack_body(grid=None, paste=paste))
+    assert r.status_code == 400 and "16 rows" in r.json()["reason"]
+
+
+def test_rack_preview_paste_with_tab_only_bottom_row_accepted(client, monkeypatch):
+    _rack_world(monkeypatch)
+    paste = "SN1\t\t\n" + "\t\t\n" * 14 + "\t\t"
+    r = client.post("/api/v1/orders/rack-preview", json=_rack_body(grid=None, paste=paste))
+    assert r.status_code == 200 and len(r.json()["slots"]) == 48

@@ -229,10 +229,6 @@ def _rack_request(body):
     grid = body.get("grid")
     if grid is None and isinstance(body.get("paste"), str):
         grid = elevations.parse_paste(body["paste"])
-        t = elevations.TEMPLATES.get(body.get("template") or "ocp-48-3x16")
-        if t:       # parse_paste drops trailing blank lines: an empty bottom is still the bottom
-            ous = [o for o in t["rows"] if o is not None]
-            grid += [[""] * len(t["columns"]) for _ in range(len(ous) - len(grid))]
     if not isinstance(grid, list) or not all(isinstance(r, list) for r in grid):
         return None, "no grid"
     try:

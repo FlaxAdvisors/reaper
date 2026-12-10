@@ -15,9 +15,10 @@ TEMPLATES = {
 
 
 def parse_paste(text: str) -> list:
-    """Excel paste -> rows of trimmed cells; trailing blank lines dropped, short rows padded."""
+    """Excel paste -> rows of trimmed cells; trailing truly empty lines dropped (a tab-only
+    line is an empty row of cells and is kept), short rows padded."""
     lines = re.split(r"\r?\n", text or "")
-    while lines and not lines[-1].strip():
+    while lines and lines[-1] == "":
         lines.pop()
     rows = [[c.strip() for c in ln.split("\t")] for ln in lines]
     width = max((len(r) for r in rows), default=0)
