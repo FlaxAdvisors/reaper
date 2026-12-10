@@ -185,3 +185,52 @@ def test_inventory_csv_rows_name_the_device_serial_then_the_part():
     assert len(lines) > 1
     assert all(l.split(",")[0] == SN and l.split(",")[1] in ("cpu", "memory", "nic", "storage", "gpu")
                for l in lines[1:])
+
+
+# ---- rack_check ----
+ELEV = {"template": "ocp-48-3x16", "columns": ["L", "C", "R"],
+        "rows": [37, 35, 33, 31, None, 26, 24, 22, 20, 18, 16, 14, 12, None, 7, 5, 3, 1],
+        "slots": {"37L": "SN-A1", "26C": "SN-A2"}}
+
+
+def _rc(runs, archived=(), rack_sn="RACK-T"):
+    return finish.rack_check("RRORD-T", ELEV, runs, list(archived), rack_sn)
+
+
+def test_rack_check_all_done():
+    runs = [_run(sn="SN-A1", rid="a"), _run(sn="SN-A2", rid="b")]
+    mems, blockers = _rc(runs)
+    assert blockers == [] and {p: r["run_id"] for p, r in mems.items()} == {"37L": "a", "26C": "b"}
+
+
+def test_rack_check_unknown_serial_blocks():
+    mems, blockers = _rc([_run(sn="SN-A1", rid="a")])
+    assert blockers == [{"pos": "26C", "serial": "SN-A2", "why": "no run under RRORD-T"}]
+    assert list(mems) == ["37L"]
+
+
+def test_rack_check_latest_failed_blocks():
+    runs = [_run(sn="SN-A1", t=100, rid="a"), _run(sn="SN-A1", t=300, verdict="fail", rid="a2"),
+            _run(sn="SN-A2", rid="b")]
+    mems, blockers = _rc(runs)
+    assert blockers == [{"pos": "37L", "serial": "SN-A1", "why": "fail"}] and list(mems) == ["26C"]
+
+
+def test_rack_check_in_other_rack_blocks():
+    runs = [_run(sn="SN-A1", rid="a"), _run(sn="SN-A2", rid="b")]
+    arch = [{"rack": "r", "rack_sn": "RACK-T2", "serials": ["SN-A1"]}]
+    mems, blockers = _rc(runs, arch)
+    assert blockers == [{"pos": "37L", "serial": "SN-A1", "why": "in rack RACK-T2"}]
+    mems, blockers = _rc(runs, arch, rack_sn="RACK-T2")
+    assert blockers == [] and len(mems) == 2
+
+
+def test_rack_check_unusable_serial_blocks():
+    elev = dict(ELEV, slots={"37L": "To be filled by O.E.M."})
+    _, blockers = finish.rack_check("RRORD-T", elev, [], [], "RACK-T")
+    assert blockers == [{"pos": "37L", "serial": "To be filled by O.E.M.", "why": "no usable serial"}]
+
+
+def test_rack_check_unfinished_run_is_not_done():
+    _, blockers = _rc([_run(sn="SN-A1", verdict=None, rid="a"), _run(sn="SN-A2", rid="b")])
+    assert blockers == [{"pos": "37L", "serial": "SN-A1", "why": "not done"}]

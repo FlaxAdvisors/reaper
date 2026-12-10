@@ -245,3 +245,50 @@ def send(payload, *, base_url=None, opener=urllib.request.urlopen) -> dict:
         raise FinishError(e.code if e.code in (400, 409) else 502, msg) from None
     except (urllib.error.URLError, OSError) as e:
         raise FinishError(502, "flax-control unreachable: %s" % e) from None
+
+
+def rack_check(order_no, elevation, runs, archived, rack_sn):
+    """Check every filled slot of an elevation before finishing a rack.
+
+    Returns (members_by_pos {pos: latest run}, blockers [{pos, serial, why}]).
+    A slot blocks when its serial is unusable, has no run under the order, its latest
+    run is not Done, or it already sits in another archived rack (rack_sn's own
+    archive entry is ignored)."""
+    mems, _left, _no = members(runs)
+    done = {m["serial"]: m for m in mems}
+    latest = {}
+    for r in runs:
+        sn = r.get("serial")
+        cur = latest.get(sn)
+        if cur is None or (r.get("finished_at") or 0) > (cur.get("finished_at") or 0):
+            latest[sn] = r
+    elsewhere = {}
+    for a in archived or []:
+        if a.get("rack_sn") == rack_sn:
+            continue
+        for sn in a.get("serials") or []:
+            elsewhere.setdefault(sn, a.get("rack_sn"))
+    slots = elevation.get("slots") or {}
+    ous = [o for o in elevation.get("rows") or [] if o is not None]
+    order = [f"{o:02d}{c}" for o in ous for c in elevation.get("columns") or []]
+    order += sorted(set(slots) - set(order))
+    by_pos, blockers = {}, []
+    for pos in order:
+        sn = slots.get(pos)
+        if not sn:
+            continue
+        if records.serial_fault(sn):
+            why = "no usable serial"
+        elif sn in elsewhere:
+            why = "in rack %s" % elsewhere[sn]
+        elif sn not in latest:
+            why = "no run under %s" % order_no
+        elif sn not in done:
+            why = latest[sn].get("verdict") or "not done"
+            if why == "pass":
+                why = "not done"
+        else:
+            by_pos[pos] = done[sn]
+            continue
+        blockers.append({"pos": pos, "serial": sn, "why": why})
+    return by_pos, blockers
