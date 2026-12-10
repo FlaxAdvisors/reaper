@@ -3,7 +3,7 @@
 // /api/v1/blades feed. Discover = violet; grey = empty/unknown.
 import { fetchBlades, fetchProfiles, saveSettings, postPower, postIdentify, fetchInventory,
          fetchArtifacts, fetchArtifact, fetchStep, postAssign, fetchOrders, postOrderLabels,
-         fetchFinishPreview, postFinish, postDeployRetry } from '/web-static/api.js';
+         fetchFinishPreview, postFinish, postRack, postDeployRetry } from '/web-static/api.js';
 
 // firmware phases (post_state fw_bmc/fw_bios/fw_nic 'phase') during which a
 // power-off must be blocked -- mirrors flax_post/actions.py FW_ACTIVE.
@@ -117,6 +117,7 @@ function App() {
     asg: { order: '', population: '' }, asgMsg: null,
     asgLabels: { edit: false, sales: '', customer: '' },
     fin: { order: '', customer: '', sales: '', preview: null, msg: null, busy: false }, finishedOrder: null,
+    finRack: { order: '', sales: '', rack_index: 1, rack_sn: '', template: 'ocp-48-3x16', paste: '', preview: null, msg: null, busy: false },
     settingsAt: boot.settings_at || null,
     // header connection dot: did the LAST poll of the server answer (null =
     // none has finished yet: grey, never a red flash on page load). The build
@@ -587,6 +588,7 @@ function App() {
     modalTitle() {
       const m = this.modal; if (!m) return ''; const id = this.sel ? (this.sel.serial || this.sel.port) : '';
       if (m.kind === 'finish') return `Finish order ${this.fin.order || ''}`;
+      if (m.kind === 'finishRack') return `Finish rack — ${this.finRack.order || ''}`;
       if (m.kind === 'move') return `Move ${m.movers.length} node(s) to ${m.to || 'no order'}`;
       const names = { pwr: 'Power', sol: 'SOL console', inv: 'Inventory', pop: 'Population', idnt: 'Identify', sdr: 'SDR sensors', sel: 'SEL events', step: `${m.phase} · ${m.step}` };
       return `${names[m.kind] || m.kind} — ${id}`;
@@ -641,6 +643,44 @@ function App() {
       this.fin.msg = r.ok ? `archived ${(r.archived || {}).devices || 0} node(s)` : (r.reason || ('error ' + r.status));
       if (r.ok) this.applyOrders((await fetchOrders(true)).orders || []);
       if (r.ok) { this.finishedOrder = this.fin.order; this.refresh(); }
+    },
+    // ---- Finish rack (archive one rack of an order under its rack serial) ----
+    openFinishRack() {
+      if (window.SolConsole) window.SolConsole.close();
+      this.finRack = { order: this.hdrSaved.order_no || ((this.openOrders[0] || {}).order_no || ''),
+                       sales: this.hdrSaved.sales || '', rack_index: 1, rack_sn: '', template: 'ocp-48-3x16',
+                       paste: '', preview: null, msg: null, busy: false };
+      this.modal = { kind: 'finishRack' };
+    },
+    rackBody() {
+      const f = this.finRack;
+      return { order: f.order, sales: f.sales, rack_index: parseInt(f.rack_index, 10) || 0,
+               rack_sn: f.rack_sn, template: f.template, paste: f.paste };
+    },
+    async previewRack() {
+      const f = this.finRack; f.busy = true; f.msg = null;
+      const r = await postRack('rack-preview', this.rackBody());
+      f.busy = false;
+      if (!r.ok) { f.preview = null; f.msg = r.reason || ('error ' + r.status); return; }
+      f.preview = r;
+    },
+    rackRows() {
+      const p = this.finRack.preview; if (!p) return [];
+      const by = {}; for (const s of p.slots) by[s.pos] = s;
+      return p.elevation.rows.map(o => o === null ? { gap: true }
+        : { ou: o, tiles: p.elevation.columns.map(c => by[String(o).padStart(2, '0') + c]).filter(Boolean) });
+    },
+    rackTileTitle(s) { return s.status === 'blocked' ? (s.why || '') : (s.status === 'done' ? (s.run_id || '') : ''); },
+    rackBlocked() { return ((this.finRack.preview || {}).blockers || []).length; },
+    async doFinishRack() {
+      const f = this.finRack; f.busy = true;
+      const r = await postRack('finish-rack', this.rackBody());
+      f.busy = false;
+      if (r.ok) {
+        const a = r.archived || {}; const n = a.artifacts_not_stored || 0;
+        f.msg = `archived ${a.devices || 0} devices` + (n ? ` · ${n} artifacts not stored` : '');
+      } else if (r.blockers) { f.msg = `${r.blockers.length} blocked`; }
+      else f.msg = r.reason || ('error ' + r.status);
     },
     finWhen(t) { if (!t) return ''; const d = new Date(t * 1000); return isNaN(d) ? '' : d.toISOString().slice(0, 16).replace('T', ' '); },
     // ---- per-node order assignment (drawer) ----

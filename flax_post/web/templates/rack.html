@@ -62,6 +62,7 @@
           <span class="clr" title="clear (Set saves)" @click="hdr.order_no=''">✕</span></label>
         <datalist id="post-open-orders"><option v-for="o in openOrders" :value="o.order_no"></option></datalist>
         <button class="fin-btn" @click="openFinish()" :title="finishedOrder && finishedOrder===hdrSaved.order_no ? 'finished; finish again to re-archive' : 'archive one whole order'">Finish…</button>
+        <button class="fin-btn" @click="openFinishRack()" title="archive one rack of an order under its rack serial">Finish rack…</button>
         <span class="chip" v-if="finishedOrder && finishedOrder===hdrSaved.order_no" title="finish again to re-archive">finished</span>
         <label>Sales <input class="fld" name="post-sales" autocomplete="off" v-model="hdr.sales" placeholder="S-ORD…"></label>
         <label>Population
@@ -232,6 +233,30 @@
           <div class="m-actions">
             <button :disabled="fin.busy || !fin.customer || !(fin.preview?.members || []).length" @click="doFinish()">Finish {{fin.order}} — archive {{(fin.preview?.members || []).length}} node(s)</button>
             <span class="asg-msg" v-if="fin.msg">{{fin.msg}}</span></div>
+        </div>
+        <div v-else-if="modal?.kind==='finishRack'">
+          <div class="asg fin-form">
+            <input class="fld" name="rack-order" list="rack-orders" v-model="finRack.order" placeholder="order">
+            <datalist id="rack-orders"><option v-for="o in openOrders" :value="o.order_no"></option></datalist>
+            <input class="fld" name="rack-sales" v-model="finRack.sales" placeholder="sales">
+            <input class="fld rk-n" name="rack-index" type="number" min="1" v-model="finRack.rack_index" placeholder="rack #">
+            <input class="fld" name="rack-sn" v-model="finRack.rack_sn" placeholder="rack SN">
+          </div>
+          <textarea class="fld rk-paste" name="rack-paste" v-model="finRack.paste" rows="6" placeholder="copy the LEFT/CENTER/RIGHT columns, 16 rows"></textarea>
+          <div class="m-actions"><button :disabled="finRack.busy" @click="previewRack()">Preview</button></div>
+          <div class="rk-grid" v-if="finRack.preview">
+            <p class="m-sub">customer <b>{{finRack.preview.customer || '—'}}</b> · {{finRack.preview.blockers.length}} blocked</p>
+            <div v-for="r in rackRows()" :class="r.gap ? 'rk-gap' : 'rk-row'">
+              <div v-for="s in (r.tiles || [])" class="rk-tile" :class="s.status" :title="rackTileTitle(s)">
+                <span class="rk-pos">OU {{s.ou}} · {{s.col}}</span>
+                <span class="rk-sn">{{s.serial || '—'}}</span>
+                <span class="rk-why" v-if="s.status==='blocked'">{{s.why}}</span>
+              </div>
+            </div>
+          </div>
+          <div class="m-actions">
+            <button :disabled="finRack.busy || !finRack.preview || rackBlocked()" @click="doFinishRack()">Finish rack {{finRack.rack_sn}}</button>
+            <span class="asg-msg" v-if="finRack.msg">{{finRack.msg}}</span></div>
         </div>
         <div v-else-if="modal?.kind==='move'">
           <p class="m-sub">these nodes follow the header; their open-order runs move to <b>{{modal?.to || '—'}}</b></p>

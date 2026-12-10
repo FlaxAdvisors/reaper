@@ -316,3 +316,17 @@ button.mini{font-size:.66rem;padding:.05rem .4rem;margin-left:.5rem;vertical-ali
 .fin-form .fld{width:auto;min-width:7.5rem}
 .asg-msg{font-size:.79rem;color:var(--muted);align-self:center}
 .mv-row{font-family:ui-monospace,monospace;font-size:.85rem;margin:.15rem 0}
+
+/* Finish rack: 3-column elevation preview */
+.rk-n{width:5rem !important;min-width:0 !important}
+.rk-paste{width:100%;box-sizing:border-box;font-family:ui-monospace,monospace;margin:.4rem 0}
+.rk-grid{margin:.4rem 0}
+.rk-row{display:grid;grid-template-columns:repeat(3,1fr);gap:.25rem;margin:.2rem 0}
+.rk-gap{border-top:1px dashed var(--grey);margin:.35rem 0}
+.rk-tile{border:1px solid var(--line);border-radius:4px;padding:.2rem .35rem;font-size:.74rem;min-width:0;
+  display:flex;flex-direction:column;color:var(--dim)}
+.rk-tile .rk-pos{color:var(--muted);font-size:.68rem}
+.rk-tile .rk-sn{font-family:ui-monospace,monospace;overflow:hidden;text-overflow:ellipsis}
+.rk-tile.done{border-color:var(--green);color:var(--green)}
+.rk-tile.blocked{border-color:var(--red);color:var(--red)}
+.rk-tile .rk-why{font-size:.66rem;color:var(--red)}

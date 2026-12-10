@@ -36,6 +36,13 @@ export async function postFinish(body) {
   });
   return { status: r.status, ...(await r.json()) };
 }
+export async function postRack(which, body) {   // which: 'rack-preview' | 'finish-rack'
+  const r = await fetch('/api/v1/orders/' + which, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+  return { status: r.status, ...(await r.json()) };
+}
 // includeFinished: finished orders too (the header/drawer label refill index).
 export async function fetchOrders(includeFinished) {
   const r = await fetch('/api/v1/orders' + (includeFinished ? '?include_finished=1' : ''), { cache: 'no-store' });
