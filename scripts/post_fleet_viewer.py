@@ -684,6 +684,8 @@ def fetch_archive_search(term):
         like = f"'%{t}%'"
         conds += [f"d.chassis_serial ILIKE {like}", f"d.hostname ILIKE {like}",
                   f"d.order_id ILIKE {like}", f"d.sales ILIKE {like}",
+                  "EXISTS (SELECT 1 FROM rackpost.order_rack k WHERE k.order_id=d.order_id "
+                  f"AND k.rack=d.rack AND k.rack_sn ILIKE {like})",
                   "EXISTS (SELECT 1 FROM rackpost.order_component c WHERE c.order_id=d.order_id "
                   f"AND c.rack=d.rack AND c.pos=d.pos AND c.serial ILIKE {like})"]
     mac = _search_mac(term)
@@ -718,6 +720,49 @@ def fetch_archive_device(order, rack, pos):
             f"SELECT stage,rung,verdict,finished_at,artifacts FROM rackpost.order_rung WHERE {key} "
             "ORDER BY stage,rung", ["stage", "rung", "verdict", "finished_at", "artifacts"]),
     }
+
+
+_RACK_COLS = ["order_id", "rack", "rack_sn", "sales", "rack_index", "closed_at", "elevation"]
+
+
+def fetch_archive_racks(order=None):
+    """Archived racks (rackpost.order_rack, migration 045), one order's or all, by
+    order, sales order, rack index; elevation is the jsonb as text."""
+    where = f"WHERE order_id='{_sql_lit(order)}' " if order else ""
+    return _psql_rows(
+        "SELECT order_id,rack,rack_sn,sales,rack_index,closed_at,elevation FROM rackpost.order_rack "
+        + where + "ORDER BY order_id,sales,rack_index", _RACK_COLS)
+
+
+def fetch_archive_rack_devices(order, rack):
+    return _psql_rows(_DEV_SELECT + f"WHERE d.order_id='{_sql_lit(order)}' AND d.rack='{_sql_lit(rack)}' "
+                      "ORDER BY d.ou DESC,d.pos", _DEV_COLS)
+
+
+def _rack_of(racks, rack):
+    """(that rack's row, 'rack i of M') from one order's racks, or (None, '')."""
+    for r in racks:
+        if r["rack"] == rack:
+            m = sum(1 for x in racks if x["sales"] == r["sales"])
+            return r, f"rack {r['rack_index']} of {m}"
+    return None, ""
+
+
+def _rack_href(order, rack):
+    return "/archive/rack?order=" + urllib.parse.quote(order) + "&rack=" + urllib.parse.quote(rack)
+
+
+_RACK_ROUTE_RE = re.compile(r"^/archive/([A-Za-z0-9._-]+)/([A-Za-z0-9._-]+)$")
+
+
+def archive_rack_route(path, qs):
+    """(order, rack) when path is /archive/rack?order=&rack= or the alias
+    /archive/<order>/<rack>, else None."""
+    if path == "/archive/rack":
+        order, rack = qs.get("order", [""])[0], qs.get("rack", [""])[0]
+        return (order, rack)
+    m = _RACK_ROUTE_RE.match(path)
+    return (m.group(1), m.group(2)) if m else None
 
 
 def fetch_archive_files(order, rack, docs_only=False):
@@ -797,6 +842,14 @@ def _device_table(rows, with_order=False):
             f"<th>final verdict</th><th>closed</th><th>tool</th></tr></thead><tbody>{body}</tbody></table>")
 
 
+def _group_key(kv, racks_by_order):
+    """Order the customer page keeps: by order, then sales order and rack index for post
+    racks (loose groups keep their closed-at order, stably)."""
+    (order, rack), devs = kv
+    krow, _ = _rack_of(racks_by_order.get(order, []), rack)
+    return (order, devs[0].get("sales") or "", int(krow["rack_index"]) if krow else 0)
+
+
 def render_archive_page(customer="", q=""):
     """Customer-first order archive: customers -> orders/racks/devices, or search hits."""
     nav = '<h2><a href="/archive">Order archive</a></h2>' + _archive_search_form(q)
@@ -813,17 +866,32 @@ def render_archive_page(customer="", q=""):
         groups = {}
         for r in rows:
             groups.setdefault((r["order_id"], r["rack"]), []).append(r)
+        racks_by_order = {}
+        for k in fetch_archive_racks():
+            racks_by_order.setdefault(k["order_id"], []).append(k)
         parts = [f"<h3>{_esc(customer)}</h3>"]
-        for (order, rack), devs in groups.items():
+        shown = None
+        for (order, rack), devs in sorted(groups.items(), key=lambda kv: _group_key(kv, racks_by_order)):
             sales = devs[0].get("sales")
             docs = fetch_archive_files(order, rack, docs_only=True)
             doc_links = " &middot; ".join(_file_link(order, rack, d, docs) for d in docs)
-            parts.append(f"<h4>order {_esc(order)}"
-                         + (f" &middot; sales order {_esc(sales)}" if sales else "")
-                         + f" &middot; rack {_esc(rack or '-')} &middot; "
-                         f"{len(devs)} device(s) &middot; closed {_esc(devs[0]['closed_at'])}"
-                         + (" &middot; closed by post" if devs[0].get("closed_by") == "post" else "")
-                         + "</h4>"
+            krow, of = _rack_of(racks_by_order.get(order, []), rack)
+            if krow:
+                if shown != (order, sales):
+                    shown = (order, sales)
+                    parts.append(f"<h4>order {_esc(order)} &middot; sales order {_esc(sales)}</h4>")
+                head = (f"<h5><a href=\"{_esc(_rack_href(order, rack))}\">{_esc(of)} &middot; "
+                        f"{_esc(rack)}</a> &middot; {len(devs)} device(s) &middot; closed "
+                        f"{_esc(devs[0]['closed_at'])}</h5>")
+            else:
+                shown = None
+                head = (f"<h4>order {_esc(order)}"
+                        + (f" &middot; sales order {_esc(sales)}" if sales else "")
+                        + f" &middot; rack {_esc(rack or '-')} &middot; "
+                        f"{len(devs)} device(s) &middot; closed {_esc(devs[0]['closed_at'])}"
+                        + (" &middot; closed by post" if devs[0].get("closed_by") == "post" else "")
+                        + "</h4>")
+            parts.append(head
                          + (f"<p><span class='lbl'>documents</span> {doc_links}</p>" if docs else "")
                          + _device_table(devs))
         return SUBPAGE.format(title=f"archive {_esc(customer)}", body=nav + "".join(parts))
@@ -893,6 +961,9 @@ def render_archive_device_page(order, rack, pos):
     none = lambda n: f"<tr><td colspan={n} class=dim>none</td></tr>"  # noqa: E731
     back = ("<p><a href=\"/archive?customer=" + _esc(urllib.parse.quote(dev["customer"]))
             + "\">&larr; " + _esc(dev["customer"]) + "</a></p>")
+    if dev["rack"] and _rack_of(fetch_archive_racks(dev["order_id"]), dev["rack"])[0]:
+        back += (f"<p><a href=\"{_esc(_rack_href(dev['order_id'], dev['rack']))}\">"
+                 f"&larr; rack {_esc(dev['rack'])}</a></p>")
     body = (back + f"<h2>{_esc(dev.get('hostname') or dev.get('pos'))}</h2><div class=\"kv-grid\">{ident}</div>"
             + _archive_identity(dev.get("identity"), link) +
             "<h3>MACs</h3><table><thead><tr><th>role</th><th>mac</th></tr></thead>"
@@ -912,6 +983,62 @@ def render_artifact_page(aid):
     back = f'<p><a href="/node?mac={urllib.parse.quote(a.get("bmc_mac") or "")}">&larr; node</a></p>'
     return SUBPAGE.format(title=f"{_esc(a.get('stage'))}/{_esc(a.get('name'))}",
                           body=f"{back}<p class='mono'>{head}</p><pre>{_esc(a.get('content'))}</pre>")
+
+
+_RACK_CSS = """<style>
+.elev{display:grid;grid-template-columns:repeat(3,minmax(9rem,14rem));gap:.25rem;margin:.5rem 0}
+.elev .tile{border:1px solid #8884;border-left:4px solid #8886;border-radius:3px;padding:.15rem .4rem;
+ min-height:2.4rem;font-size:12px;overflow:hidden}
+.elev .tile.ok{border-left-color:#1c8a5c} .elev .tile.bad{border-left-color:#b6432a}
+.elev .tile.empty{opacity:.6} .elev .tile b{font-weight:600}
+.elev .gap{grid-column:1/-1;border-top:2px dashed #8886;height:0;margin:.15rem 0}
+@media (prefers-color-scheme:dark){.elev .tile.ok{border-left-color:#4fd398}
+ .elev .tile.bad{border-left-color:#f28468}}
+</style>"""
+
+
+def render_archive_rack_page(order, rack):
+    """One archived rack as its elevation: three columns, top OU first, dashed gaps."""
+    racks = fetch_archive_racks(order)
+    krow, of = _rack_of(racks, rack)
+    if not krow:
+        return SUBPAGE.format(title="archive rack", body="<p>no such archived rack</p>")
+    try:
+        elev = json.loads(krow["elevation"] or "{}")
+    except ValueError:
+        elev = {}
+    cols = elev.get("columns") or ["L", "C", "R"]
+    slots = elev.get("slots") or {}
+    devs = {d["pos"]: d for d in fetch_archive_rack_devices(order, rack)}
+    cells = []
+    for ou in elev.get("rows") or []:
+        if ou is None:
+            cells.append('<div class="gap"></div>')
+            continue
+        for c in cols:
+            key = f"{int(ou):02d}{c}"
+            d = devs.get(key)
+            serial = (d or {}).get("chassis_serial") or slots.get(key) or ""
+            label = f"OU {ou} · {c}"
+            if not d:
+                cells.append(f'<div class="tile empty"><b>{_esc(label)}</b><br>'
+                             f"<span class='dim mono'>{_esc(serial) or '&mdash;'}</span></div>")
+                continue
+            cls = _verdict_span(d["final_verdict"]).split('"')[1]
+            cells.append(f'<div class="tile {"bad" if cls == "bad" else "ok" if cls == "ok" else "empty"}">'
+                         f"<b>{_esc(label)}</b><br>{_device_link(d, serial or key)}<br>"
+                         f"{_verdict_span(d['final_verdict'])}</div>")
+    docs = fetch_archive_files(order, krow["rack"], docs_only=True)
+    doc_links = " &middot; ".join(_file_link(order, krow["rack"], p, docs) for p in docs)
+    customer = next((d["customer"] for d in devs.values()), "")
+    head = ((f"<p><a href=\"/archive?customer={_esc(urllib.parse.quote(customer))}\">&larr; "
+             f"{_esc(customer)}</a></p>") if customer else "")
+    body = (_RACK_CSS + head + f"<h2>rack {_esc(krow['rack_sn'])}</h2><div class=\"kv-grid\">"
+            + _kv("customer", customer) + _kv("order", order) + _kv("sales order", krow["sales"])
+            + _kv("position", of) + _kv("rack SN", krow["rack_sn"]) + _kv("closed", krow["closed_at"])
+            + "</div>" + (f"<p><span class='lbl'>documents</span> {doc_links}</p>" if docs else "")
+            + f'<div class="elev">{"".join(cells)}</div>')
+    return SUBPAGE.format(title=f"archive rack {_esc(krow['rack_sn'])}", body=body)
 
 
 SUBPAGE = """<!doctype html><html><head><meta charset="utf-8"><title>{title}</title>
@@ -1181,9 +1308,12 @@ class Handler(BaseHTTPRequestHandler):
         if parsed.path == "/archive/file":
             self._send_archive_file(qs)
             return
-        if parsed.path in ("/node", "/artifact", "/archive", "/archive/device"):
+        rack_key = archive_rack_route(parsed.path, qs)
+        if rack_key or parsed.path in ("/node", "/artifact", "/archive", "/archive/device"):
             try:
-                if parsed.path == "/node":
+                if rack_key:
+                    body = render_archive_rack_page(*rack_key)
+                elif parsed.path == "/node":
                     body = render_node_page(qs.get("mac", [""])[0])
                 elif parsed.path == "/archive":
                     body = render_archive_page(qs.get("customer", [""])[0], _clip_q(qs.get("q", [""])[0]))

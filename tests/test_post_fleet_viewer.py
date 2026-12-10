@@ -342,13 +342,15 @@ _ADEV = {"customer": "F4", "order_id": "RRORD-101", "rack": "", "pos": "14L", "k
          "closed_at": "2026-10-30 12:00:00+00"}
 
 
-def _fake_archive(monkeypatch, devs=(_ADEV,)):
+def _fake_archive(monkeypatch, devs=(_ADEV,), racks=()):
     """Fake _psql_rows: records each query; answers by which table it reads. Search
     returns the device only when the query carries the colon-form MAC or the serial."""
     seen = []
 
     def fake(query, columns):
         seen.append(query)
+        if query.startswith("SELECT order_id,rack,rack_sn"):
+            return [dict(r) for r in racks]
         if "WHERE (" in query or "ILIKE" in query:
             hit = "88:e9:a4:77:de:38'::macaddr" in query or "QTFC" in query
             return [dict(d) for d in devs] if hit else []
@@ -369,6 +371,9 @@ def _fake_archive(monkeypatch, devs=(_ADEV,)):
             rows = [{"path": "qualify/fio.log", "status": "stored", "size": "7"},
                     {"path": "F4-RRORD-101-devices.csv", "status": "stored", "size": "9"},
                     {"path": "process-report.html", "status": "missing", "size": ""}]
+            if "rack='RACK-T1'" in query:
+                rows += [{"path": "ORD-T-S-T1-devices.csv", "status": "stored", "size": "9"},
+                         {"path": "ORD-T-S-T1-elevation.json", "status": "stored", "size": "9"}]
             return [r for r in rows if "position(" not in query or "/" not in r["path"]]
         if "FROM rackpost.order_device WHERE order_id" in query:
             return [dict(devs[0], site="", ou="14", part="", ha_mode="", order_dir="/x")]
@@ -473,3 +478,77 @@ def test_archive_device_page_shows_closed_by(monkeypatch):
     assert "closed_by" in dev and "serial (pos)" in dev
     _fake_archive(monkeypatch, [dict(_ADEV, closed_by="rackpost")])
     assert "serial (pos)" not in pfv.render_archive_device_page("RRORD-101", "", "14L")
+
+
+# ---- rack elevation pages (migration 045) ----
+
+_ELEV = {"template": "t", "columns": ["L", "C", "R"], "rows": [37, 35, None, 33, None, 31],
+         "slots": {"37L": "SN37L", "35L": "SN35L", "31R": None}}
+_RACK = {"order_id": "ORD-T", "rack": "RACK-T1", "rack_sn": "RACK-T1", "sales": "S-T1",
+         "rack_index": "1", "closed_at": "2026-12-01 10:00:00+00", "elevation": json.dumps(_ELEV)}
+_RACK2 = dict(_RACK, rack="RACK-T2", rack_sn="RACK-T2", rack_index="2")
+_RDEV = [{"customer": "Cust", "order_id": "ORD-T", "rack": "RACK-T1", "pos": "37L", "kind": "x",
+          "hostname": "h37", "chassis_serial": "SN37L", "final_verdict": "pass",
+          "closed_at": "2026-12-01 10:00:00+00", "sales": "S-T1", "closed_by": "post"},
+         {"customer": "Cust", "order_id": "ORD-T", "rack": "RACK-T1", "pos": "35L", "kind": "x",
+          "hostname": "h35", "chassis_serial": "SN35L", "final_verdict": "fail",
+          "closed_at": "2026-12-01 10:00:00+00", "sales": "S-T1", "closed_by": "post"}]
+
+
+def _rack_fake(monkeypatch):
+    return _fake_archive(monkeypatch, _RDEV, racks=[_RACK, _RACK2])
+
+
+def test_rack_page_draws_elevation(monkeypatch):
+    _rack_fake(monkeypatch)
+    body = pfv.render_archive_rack_page("ORD-T", "RACK-T1")
+    assert body.index("37 · L") < body.index("35 · L")
+    assert body.count('class="gap"') == 2
+    assert "/archive/device?order=ORD-T&amp;rack=RACK-T1&amp;pos=37L" in body
+    assert 'class="tile ok"' in body and 'class="tile bad"' in body
+    assert 'class="tile empty"' in body          # 31R is null, 33C has no slot at all
+    assert "SN37L" in body and body.count("OU ") == 12
+
+
+def test_rack_page_header(monkeypatch):
+    _rack_fake(monkeypatch)
+    body = pfv.render_archive_rack_page("ORD-T", "RACK-T1")
+    for want in ("Cust", "ORD-T", "S-T1", "rack 1 of 2", "RACK-T1", "2026-12-01",
+                 "ORD-T-S-T1-devices.csv", "elevation.json"):
+        assert want in body, want
+    assert "path=ORD-T-S-T1-elevation.json" in body
+    assert "no such archived rack" in pfv.render_archive_rack_page("ORD-T", "NOPE")
+
+
+def test_customer_page_groups_loose_and_racks(monkeypatch):
+    loose = dict(_ADEV, order_id="ORD-T", rack="", pos="01L", sales="")
+    t2 = dict(_RDEV[0], customer="F4", rack="RACK-T2")
+    _fake_archive(monkeypatch, [t2, dict(_RDEV[0], customer="F4"), dict(loose, customer="F4")],
+                  racks=[_RACK2, _RACK])
+    cust = pfv.render_archive_page(customer="F4")
+    assert "/archive/rack?order=ORD-T&amp;rack=RACK-T1" in cust
+    assert "/archive/rack?order=ORD-T&amp;rack=RACK-T2" in cust
+    assert "rack 1 of 2" in cust
+    assert cust.index("rack=RACK-T1") < cust.index("rack=RACK-T2")
+    assert "rack -" in cust and "14L" not in cust and "01L" in cust   # loose group as before
+
+
+def test_alias_route_matches_query_route():
+    q = {"order": ["ORD-T"], "rack": ["RACK-T1"]}
+    assert pfv.archive_rack_route("/archive/rack", q) == ("ORD-T", "RACK-T1")
+    assert pfv.archive_rack_route("/archive/ORD-T/RACK-T1", {}) == ("ORD-T", "RACK-T1")
+    assert pfv.archive_rack_route("/archive/ORD T/RACK", {}) is None
+    assert pfv.archive_rack_route("/archive/a/b/c", {}) is None
+    assert pfv.archive_rack_route("/archive/file", {}) is None
+
+
+def test_search_matches_rack_sn(monkeypatch):
+    seen = _rack_fake(monkeypatch)
+    pfv.render_archive_page(q="RACKSN9")
+    assert any("order_rack k" in x and "rack_sn ILIKE '%RACKSN9%'" in x for x in seen)
+
+
+def test_device_page_links_back_to_rack(monkeypatch):
+    _fake_archive(monkeypatch, [dict(_RDEV[0], customer="F4")], racks=[_RACK])
+    dev = pfv.render_archive_device_page("ORD-T", "RACK-T1", "37L")
+    assert "/archive/rack?order=ORD-T&amp;rack=RACK-T1" in dev
