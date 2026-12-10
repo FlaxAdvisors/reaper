@@ -23,6 +23,7 @@ COMMANDS = {
     "diag": "reapercli.commands.diag",
     "net": "reapercli.commands.net",
     "fw": "reapercli.commands.fw",
+    "rack-finish": "reapercli.commands.rack_finish",
     "test": "reapercli.commands.test",
     "tests": "reapercli.commands.test",
 }
@@ -45,6 +46,8 @@ USAGE = """usage: reaper <command> [site|all] [args...]
   net         fetch | drift | plan | push | setup   (also accepted bare; setup = git hooks + ssh jump hosts + shell env)
   fw          bmc|bios <family> <tar> [--yes]: move a family's firmware target (triage + post)
               status [bmc|bios] [<family>]: reaper's targets vs each bang's manifests + reader starts
+  rack-finish <site> <xlsx> --order O --sales S --tabs 1-9 [--dry-run] | --remove --order O --rack-sn R [--yes]
+              finish racks from the integrator workbook (on the VIP holder)
   test        [group...] [--list] [--shell|--no-shell] [-j N|--serial] [-- pytest args] (alias: tests)
   shell       enter the pinned toolchain env (reaper shell [cmd...]); leave with exit
 """
