@@ -32,11 +32,14 @@ from .db import get_pool
 from .order_reservations import BadMac, _mac_hex
 
 ORDER_RE = re.compile(r"[A-Za-z0-9._-]{1,64}")
-RACK_RE = re.compile(r"[a-z]?")
+# '' = a loose order, one letter = a rackpost rack, 2+ chars = a rack serial number (Post)
+RACK_RE = re.compile(r"[a-z]?|[A-Za-z0-9._-]{2,64}")
+SLOT_RE = re.compile(r"(\d{2})([A-Z])")
 SALES_RE = re.compile(r"[A-Za-z0-9._-]{0,64}")
 MAC_ROLES = ("host", "bmc", "iom1", "iom2", "fabric_a", "fabric_b", "switch")
 CLOSED_BY = ("rackpost", "post")
-TABLES = ("order_device", "order_mac", "order_component", "order_rung", "order_artifact")
+TABLES = ("order_device", "order_mac", "order_component", "order_rung", "order_artifact",
+          "order_rack")
 ARTIFACT_STATUS = ("stored", "too_large", "missing")
 MAX_FILE = 5 * 1024 * 1024           # raw bytes, as rackpost's archive.MAX_FILE
 # no quote, space, $ or backslash: the viewer passes the path through sh -c into psql
@@ -45,6 +48,15 @@ _PATH_RE = re.compile(r"[A-Za-z0-9._@+=:,-][A-Za-z0-9._@+=:,/-]{0,511}")
 
 class CrossTool(Exception):
     """The (order_id, rack) archive was closed by the other tool; nothing written."""
+
+
+class RackConflict(Exception):
+    """The payload collides with another rack / a loose archive of the order; nothing written."""
+
+
+def is_rack_sn(rack: str) -> bool:
+    """A `rack` key of 2+ characters is a rack serial number (a letter or '' is not)."""
+    return len(rack) >= 2
 
 
 class BadValue(ValueError):
@@ -134,6 +146,41 @@ def _list(payload, key) -> list[dict]:
     return v
 
 
+def _rack_info(v, oid, rack, sales, closed_at, devices) -> tuple:
+    """Validate payload.rack_info against the devices -> the order_rack row."""
+    if not isinstance(v, dict) or set(v) != {"rack_sn", "sales", "rack_index", "elevation"}:
+        raise BadValue("rack_info must be {rack_sn, sales, rack_index, elevation}")
+    if v["rack_sn"] != rack:
+        raise BadValue(f"rack_info rack_sn {v['rack_sn']!r} != rack {rack!r}")
+    if not isinstance(v["sales"], str) or not v["sales"] or v["sales"] != sales:
+        raise BadValue(f"rack_info sales {v['sales']!r} != sales {sales!r}")
+    idx = v["rack_index"]
+    if not isinstance(idx, int) or isinstance(idx, bool) or idx < 1:
+        raise BadValue(f"bad rack_index: {idx!r}")
+    el = v["elevation"]
+    if (not isinstance(el, dict) or not isinstance(el.get("template"), str)
+            or not isinstance(el.get("columns"), list) or not isinstance(el.get("rows"), list)
+            or not isinstance(el.get("slots"), dict)):
+        raise BadValue("bad elevation: needs template, columns, rows, slots")
+    cols, rows, slots = el["columns"], el["rows"], el["slots"]
+    for k, sn in slots.items():
+        m = SLOT_RE.fullmatch(k) if isinstance(k, str) else None
+        if not m or int(m.group(1)) not in [r for r in rows if r is not None] \
+                or m.group(2) not in cols:
+            raise BadValue(f"bad elevation slot {k!r}")
+        if not isinstance(sn, str) or not sn:
+            raise BadValue(f"slot {k}: bad serial {sn!r}")
+    if len(set(slots.values())) != len(slots):
+        raise BadValue("a serial is in two elevation slots")
+    for d in devices:
+        pos, serial = d[4], d[9]
+        if pos not in slots:
+            raise BadValue(f"device {pos} is not an elevation slot")
+        if serial != slots[pos]:
+            raise BadValue(f"device {pos} serial {serial!r} != its slot's {slots[pos]!r}")
+    return (oid, rack, rack, sales, idx, json.dumps(el), closed_at)
+
+
 def _rows(payload: dict) -> tuple[dict, dict[str, list[tuple]]]:
     if not isinstance(payload, dict):
         raise BadValue("body must be an object")
@@ -202,8 +249,19 @@ def _rows(payload: dict) -> tuple[dict, dict[str, list[tuple]]]:
             raise BadValue(f"artifact {row[0]} listed twice")
         seen_paths.add(row[0])
         arts.append((oid, rack, *row))
+    rack_rows = []
+    if is_rack_sn(rack):
+        if not sales:
+            raise BadValue("a rack archive needs sales")
+        rack_rows.append(_rack_info(payload.get("rack_info"), oid, rack, sales, closed_at,
+                                    devices))
+        key["sales"], key["rack_index"] = sales, rack_rows[0][4]
+        key["serials"] = [d[9] for d in devices if d[9]]
+    elif payload.get("rack_info") is not None:
+        raise BadValue("rack_info only goes with a rack serial number key")
     return key, {"order_device": devices, "order_mac": macs,
-                 "order_component": comps, "order_rung": rungs, "order_artifact": arts}
+                 "order_component": comps, "order_rung": rungs, "order_artifact": arts,
+                 "order_rack": rack_rows}
 
 
 _INSERT = {
@@ -220,7 +278,37 @@ _INSERT = {
     "order_artifact": "INSERT INTO rackpost.order_artifact (order_id, rack, path, status, "
                       "size, sha256, content_type, content) "
                       "VALUES (%s, %s, %s, %s, %s, %s, %s, %s)",
+    "order_rack": "INSERT INTO rackpost.order_rack (order_id, rack, rack_sn, sales, "
+                  "rack_index, elevation, closed_at) VALUES (%s, %s, %s, %s, %s, %s::jsonb, %s)",
 }
+
+
+def _check_racks(conn, key: dict) -> None:
+    """Rack-SN archives and loose Post archives never mix in an order; a serial lives in
+    one rack; (sales, rack_index) names one rack. RackConflict before anything is deleted."""
+    oid, rack = key["order_id"], key["rack"]
+    if is_rack_sn(rack):
+        row = conn.execute(
+            "SELECT rack, chassis_serial FROM rackpost.order_device WHERE order_id = %s "
+            "AND rack <> %s AND length(rack) >= 2 AND chassis_serial = ANY(%s) LIMIT 1",
+            (oid, rack, key["serials"])).fetchone()
+        if row:
+            raise RackConflict(f"serial {row[1]} is already archived in rack {row[0]} of "
+                               f"order {oid}; refusing to put it in rack {rack}")
+        row = conn.execute(
+            "SELECT rack FROM rackpost.order_rack WHERE order_id = %s AND sales = %s "
+            "AND rack_index = %s AND rack <> %s",
+            (oid, key["sales"], key["rack_index"], rack)).fetchone()
+        if row:
+            raise RackConflict(f"rack {row[0]} already holds index {key['rack_index']} of "
+                               f"sales {key['sales']} in order {oid}; refusing rack {rack}")
+        if conn.execute("SELECT 1 FROM rackpost.order_device WHERE order_id = %s AND rack = '' "
+                        "AND closed_by = 'post' LIMIT 1", (oid,)).fetchone():
+            raise RackConflict(f"order {oid} has a loose Post archive; refusing rack {rack}")
+    elif rack == "" and key["closed_by"] == "post":
+        if conn.execute("SELECT 1 FROM rackpost.order_rack WHERE order_id = %s LIMIT 1",
+                        (oid,)).fetchone():
+            raise RackConflict(f"order {oid} has rack archives; refusing a loose Post archive")
 
 
 def replace(payload: dict) -> dict:
@@ -237,6 +325,7 @@ def replace(payload: dict) -> dict:
         if other:
             raise CrossTool(f"order {key['order_id']} rack {key['rack']!r} was closed by "
                             f"{sorted(other)[0]}; refusing a {key['closed_by']} replace")
+        _check_racks(conn, key)
         for t in TABLES:
             conn.execute(f"DELETE FROM rackpost.{t} WHERE order_id = %(order_id)s "
                          "AND rack = %(rack)s", key)

@@ -136,7 +136,7 @@ def test_replace_is_idempotent(conn):
     first = _rows(conn, "")
     assert order_archive.replace(_payload()) == want
     assert _rows(conn, "") == first
-    assert [len(first[t]) for t in order_archive.TABLES] == [2, 2, 1, 1, 0]
+    assert [len(first[t]) for t in order_archive.TABLES] == [2, 2, 1, 1, 0, 0]
     macs = {str(r[4]) for r in first["order_mac"]}
     assert macs == {"02:fe:37:00:00:01", "02:fe:37:00:00:02"}
     # a re-close with fewer devices drops the old extra rows
@@ -244,3 +244,114 @@ def test_route_cross_tool_409(conn):
     order_archive.replace({**_payload(), "closed_by": "post"})
     r = TestClient(app).post("/api/v1/order-archive", json=_payload())
     assert r.status_code == 409 and "closed by post" in r.json()["error"]
+
+
+# --- 045 rack-SN keys, order_rack, rack conflicts (2026-12) -------------------
+ROWS = [37, 35, 33, 31, None, 26, 24, 22, 20, 18, 16, 14, 12, None, 7, 5, 3, 1]
+
+
+def _rack_payload(rack="RACK-T1", sales="S-T1", index=1, serials=("SN-A1", "SN-A2")):
+    keys = ["37L", "37C"][:len(serials)]
+    devs = [{"pos": k, "ou": 37, "kind": "compute", "part": "TiogaPass",
+             "hostname": f"zz-{k}", "chassis_serial": sn, "final_verdict": "deployed",
+             "ha_mode": None} for k, sn in zip(keys, serials)]
+    return {
+        "order_id": ORDER, "rack": rack, "customer": "Test Customer", "site": "eindhoven",
+        "sales": sales, "closed_by": "post", "closed_at": "2026-12-10T10:00:00+00:00",
+        "order_dir": "/tmp/zz", "devices": devs,
+        "rack_info": {"rack_sn": rack, "sales": sales, "rack_index": index,
+                      "elevation": {"template": "ocp-48-3x16", "columns": ["L", "C", "R"],
+                                    "rows": ROWS, "slots": dict(zip(keys, serials))}},
+    }
+
+
+def test_rack_sn_key_accepted_and_order_rack_roundtrip(conn):
+    order_archive.replace(_rack_payload())
+    row = conn.execute("SELECT rack_sn, rack_index, elevation->'slots'->>'37L' "
+                       "FROM rackpost.order_rack WHERE order_id = %s AND rack = 'RACK-T1'",
+                       (ORDER,)).fetchone()
+    assert row == ("RACK-T1", 1, "SN-A1")
+    devs = conn.execute("SELECT rack, ou FROM rackpost.order_device WHERE order_id = %s",
+                        (ORDER,)).fetchall()
+    assert devs and {tuple(d) for d in devs} == {("RACK-T1", 37)}
+
+
+def test_rack_info_required_for_rack_sn_and_refused_for_letter():
+    p = _rack_payload()
+    del p["rack_info"]
+    with pytest.raises(order_archive.BadValue):
+        order_archive.replace(p)
+    p = _rack_payload(rack="a")
+    with pytest.raises(order_archive.BadValue):
+        order_archive.replace(p)
+
+
+def test_rack_info_validation():
+    def bad(mut):
+        p = _rack_payload()
+        mut(p)
+        with pytest.raises(order_archive.BadValue):
+            order_archive.replace(p)
+
+    def ri(p):
+        return p["rack_info"]
+
+    bad(lambda p: ri(p).update(rack_sn="OTHER"))
+    bad(lambda p: ri(p).update(sales="S-OTHER"))
+    bad(lambda p: ri(p).update(rack_index=0))
+    bad(lambda p: ri(p).update(rack_index="1"))
+    bad(lambda p: ri(p)["elevation"]["slots"].update({"36L": "SN-Z"}))
+    bad(lambda p: ri(p)["elevation"]["slots"].update({"37X": "SN-Z"}))
+    bad(lambda p: ri(p)["elevation"]["slots"].update({"37R": "SN-A1"}))
+    bad(lambda p: p["devices"][0].update(pos="35L"))
+    bad(lambda p: p["devices"][0].update(chassis_serial="SN-WRONG"))
+
+
+def test_serial_in_another_rack_refused(conn):
+    order_archive.replace(_rack_payload("RACK-T1"))
+    before = _rows(conn, "RACK-T1")
+    with pytest.raises(order_archive.RackConflict) as e:
+        order_archive.replace(_rack_payload("RACK-T2", index=2, serials=("SN-A1",)))
+    assert "SN-A1" in str(e.value) and "RACK-T1" in str(e.value)
+    assert _rows(conn, "RACK-T1") == before
+
+
+def test_refinish_same_rack_with_swap(conn):
+    order_archive.replace(_rack_payload())
+    order_archive.replace(_rack_payload(serials=("SN-A2", "SN-A1")))
+    got = conn.execute("SELECT elevation->'slots' FROM rackpost.order_rack "
+                       "WHERE order_id = %s", (ORDER,)).fetchone()[0]
+    assert got == {"37L": "SN-A2", "37C": "SN-A1"}
+
+
+def test_duplicate_rack_index_refused(conn):
+    order_archive.replace(_rack_payload("RACK-T1", serials=("SN-A1",)))
+    with pytest.raises(order_archive.RackConflict) as e:
+        order_archive.replace(_rack_payload("RACK-T2", serials=("SN-B1",)))
+    assert "RACK-T1" in str(e.value)
+    assert conn.execute("SELECT count(*) FROM rackpost.order_device WHERE order_id = %s "
+                        "AND rack = 'RACK-T2'", (ORDER,)).fetchone()[0] == 0
+
+
+def test_loose_post_payload_refused_when_order_has_racks(conn):
+    order_archive.replace(_rack_payload())
+    with pytest.raises(order_archive.RackConflict):
+        order_archive.replace({**_payload(), "closed_by": "post"})
+
+
+def test_rack_payload_refused_when_order_has_loose_post_archive(conn):
+    order_archive.replace({**_payload(), "closed_by": "post"})
+    with pytest.raises(order_archive.RackConflict):
+        order_archive.replace(_rack_payload())
+
+
+def test_rackpost_loose_payload_unaffected_by_racks(conn):
+    order_archive.replace(_rack_payload())
+    order_archive.replace(_payload())            # closed_by rackpost, rack ''
+    assert _closed_by(conn) == {"post", "rackpost"}
+
+
+def test_route_rack_conflict_409(conn):
+    order_archive.replace(_rack_payload())
+    r = TestClient(app).post("/api/v1/order-archive", json={**_payload(), "closed_by": "post"})
+    assert r.status_code == 409 and r.json()["error"]
