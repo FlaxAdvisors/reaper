@@ -811,6 +811,29 @@ def api_order_archive(body=Body(...)):
         return JSONResponse({"error": str(exc)}, status_code=409)
 
 
+@app.get("/api/v1/order-archive/racks")
+def api_order_archive_racks(order: str = Query(...)):
+    """The rack-SN archives of an order with their device serials (Post Finish)."""
+    try:
+        return JSONResponse({"racks": order_archive.racks(order)})
+    except order_archive.BadValue as exc:
+        return JSONResponse({"error": str(exc)}, status_code=400)
+
+
+@app.delete("/api/v1/order-archive")
+def api_order_archive_delete(order: str = Query(...), rack: str = Query(...)):
+    """Delete one rack-SN archive closed by Post. 400 bad key / not a rack SN, 404 unknown,
+    409 closed by the other tool."""
+    try:
+        return JSONResponse(order_archive.delete_rack(order, rack))
+    except order_archive.BadValue as exc:
+        return JSONResponse({"error": str(exc)}, status_code=400)
+    except order_archive.NotFound as exc:
+        return JSONResponse({"error": str(exc)}, status_code=404)
+    except order_archive.CrossTool as exc:
+        return JSONResponse({"error": str(exc)}, status_code=409)
+
+
 from . import order_leases  # noqa: E402
 
 

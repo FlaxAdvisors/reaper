@@ -59,6 +59,10 @@ def is_rack_sn(rack: str) -> bool:
     return len(rack) >= 2
 
 
+class NotFound(Exception):
+    """No archived devices for that (order_id, rack)."""
+
+
 class BadValue(ValueError):
     """A malformed payload (raised before any DB access)."""
 
@@ -337,3 +341,43 @@ def replace(payload: dict) -> dict:
             "macs": len(rows["order_mac"]), "rungs": len(rows["order_rung"]),
             "artifacts": sum(1 for r in rows["order_artifact"] if r[3] == "stored"),
             "artifacts_not_stored": sum(1 for r in rows["order_artifact"] if r[3] != "stored")}
+
+
+def racks(order_id: str) -> list[dict]:
+    """The rack archives of an order, by (sales, rack_index), each with its device serials."""
+    if not isinstance(order_id, str) or not ORDER_RE.fullmatch(order_id):
+        raise BadValue(f"bad order_id: {order_id!r}")
+    with get_pool().connection() as conn:
+        rows = conn.execute(
+            "SELECT r.rack, r.rack_sn, r.sales, r.rack_index, "
+            "COALESCE(array_agg(d.chassis_serial ORDER BY d.chassis_serial) "
+            "FILTER (WHERE d.chassis_serial IS NOT NULL), '{}') "
+            "FROM rackpost.order_rack r LEFT JOIN rackpost.order_device d "
+            "ON d.order_id = r.order_id AND d.rack = r.rack "
+            "WHERE r.order_id = %s GROUP BY r.rack, r.rack_sn, r.sales, r.rack_index "
+            "ORDER BY r.sales, r.rack_index", (order_id,)).fetchall()
+    return [{"rack": r[0], "rack_sn": r[1], "sales": r[2], "rack_index": r[3],
+             "serials": list(r[4])} for r in rows]
+
+
+def delete_rack(order_id: str, rack: str) -> dict:
+    """Delete one rack-SN archive (every rackpost table) in one transaction -> {"devices": n}.
+    BadValue (not a rack SN), NotFound (no devices), CrossTool (not closed by post)."""
+    if not isinstance(order_id, str) or not ORDER_RE.fullmatch(order_id):
+        raise BadValue(f"bad order_id: {order_id!r}")
+    if not isinstance(rack, str) or not RACK_RE.fullmatch(rack) or not is_rack_sn(rack):
+        raise BadValue(f"not a rack serial number: {rack!r}")
+    key = {"order_id": order_id, "rack": rack}
+    with get_pool().connection() as conn, conn.transaction():
+        by = [r[0] for r in conn.execute(
+            "SELECT closed_by FROM rackpost.order_device "
+            "WHERE order_id = %(order_id)s AND rack = %(rack)s", key).fetchall()]
+        if not by:
+            raise NotFound(f"order {order_id} has no archived rack {rack}")
+        if any(b != "post" for b in by):
+            raise CrossTool(f"order {order_id} rack {rack} was not closed by post; "
+                            "refusing to delete it")
+        for t in TABLES:
+            conn.execute(f"DELETE FROM rackpost.{t} WHERE order_id = %(order_id)s "
+                         "AND rack = %(rack)s", key)
+    return {"devices": len(by)}

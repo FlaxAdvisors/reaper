@@ -355,3 +355,64 @@ def test_route_rack_conflict_409(conn):
     order_archive.replace(_rack_payload())
     r = TestClient(app).post("/api/v1/order-archive", json={**_payload(), "closed_by": "post"})
     assert r.status_code == 409 and r.json()["error"]
+
+
+# --- racks read + rack delete (2026-12) ---------------------------------------
+def test_racks_lists_serials_per_rack(conn):
+    order_archive.replace(_rack_payload("RACK-T2", index=2, serials=("SN-B2", "SN-B1")))
+    order_archive.replace(_rack_payload("RACK-T1", index=1, serials=("SN-A2", "SN-A1")))
+    got = order_archive.racks(ORDER)
+    assert got == [
+        {"rack": "RACK-T1", "rack_sn": "RACK-T1", "sales": "S-T1", "rack_index": 1,
+         "serials": ["SN-A1", "SN-A2"]},
+        {"rack": "RACK-T2", "rack_sn": "RACK-T2", "sales": "S-T1", "rack_index": 2,
+         "serials": ["SN-B1", "SN-B2"]}]
+
+
+def test_racks_empty_order(conn):
+    assert order_archive.racks(ORDER) == []
+
+
+def test_delete_rack_removes_all_tables(conn):
+    order_archive.replace(_rack_payload("RACK-T1", index=1))
+    order_archive.replace(_rack_payload("RACK-T2", index=2, serials=("SN-B1",)))
+    sibling = _rows(conn, "RACK-T2")
+    assert order_archive.delete_rack(ORDER, "RACK-T1") == {"devices": 2}
+    assert all(v == [] for v in _rows(conn, "RACK-T1").values())
+    assert _rows(conn, "RACK-T2") == sibling
+
+
+def test_delete_refuses_letter_and_loose_racks():
+    for rack in ("", "a", "bad rack!"):
+        with pytest.raises(order_archive.BadValue):
+            order_archive.delete_rack(ORDER, rack)
+    with pytest.raises(order_archive.BadValue):
+        order_archive.delete_rack("bad order!", "RACK-T1")
+
+
+def test_delete_unknown_rack_404(conn):
+    with pytest.raises(order_archive.NotFound):
+        order_archive.delete_rack(ORDER, "RACK-NONE")
+
+
+def test_delete_rackpost_closed_rack_409(conn):
+    order_archive.replace({**_rack_payload(), "closed_by": "rackpost"})
+    before = _rows(conn, "RACK-T1")
+    with pytest.raises(order_archive.CrossTool):
+        order_archive.delete_rack(ORDER, "RACK-T1")
+    assert _rows(conn, "RACK-T1") == before
+
+
+def test_routes_racks_and_delete(conn):
+    c = TestClient(app)
+    order_archive.replace(_rack_payload())
+    r = c.get("/api/v1/order-archive/racks", params={"order": ORDER})
+    assert r.status_code == 200 and r.json()["racks"][0]["serials"] == ["SN-A1", "SN-A2"]
+    assert c.get("/api/v1/order-archive/racks", params={"order": "bad order!"}).status_code == 400
+    p = {"order": ORDER, "rack": "RACK-T1"}
+    assert c.delete("/api/v1/order-archive", params={**p, "rack": "a"}).status_code == 400
+    assert c.delete("/api/v1/order-archive", params={**p, "rack": "RACK-NONE"}).status_code == 404
+    assert c.delete("/api/v1/order-archive", params=p).json() == {"devices": 2}
+    assert c.delete("/api/v1/order-archive", params=p).status_code == 404
+    order_archive.replace({**_rack_payload(), "closed_by": "rackpost"})
+    assert c.delete("/api/v1/order-archive", params=p).status_code == 409
