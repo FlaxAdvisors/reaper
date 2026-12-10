@@ -234,3 +234,66 @@ def test_rack_check_unusable_serial_blocks():
 def test_rack_check_unfinished_run_is_not_done():
     _, blockers = _rc([_run(sn="SN-A1", verdict=None, rid="a"), _run(sn="SN-A2", rid="b")])
     assert blockers == [{"pos": "37L", "serial": "SN-A1", "why": "not done"}]
+
+
+# --- rack payload (rack finish) -------------------------------------------------
+SN2, BMC2 = "WTH0000000002", "50:6b:4b:00:00:02"
+
+
+def _rack_payload():
+    m1 = _run()
+    m2 = dict(_run(sn=SN2), bmc_mac=BMC2)
+    elev = {"template": "ocp-48-3x16", "columns": ["L", "C", "R"],
+            "rows": [37, 35, 33, 31, None, 26, 24, 22, 20, 18, 16, 14, 12, None, 7, 5, 3, 1],
+            "slots": {"37L": SN, "07R": SN2}}
+    p = finish.build_rack_payload("RRORD-T", {"37L": m1, "07R": m2}, customer="OVH", sales="S",
+                                  site="eindhoven", rack_sn="RACK-T1", rack_index=1,
+                                  elevation=elev, get_artifacts=_arts(),
+                                  closed_at="2026-11-06T06:00:00+00:00")
+    return p, elev
+
+
+def test_rack_payload_positions_and_rack_info():
+    p, elev = _rack_payload()
+    assert p["rack"] == "RACK-T1"
+    devs = {d["pos"]: d for d in p["devices"]}
+    assert set(devs) == {"37L", "07R"}
+    assert devs["37L"]["ou"] == 37 and devs["07R"]["ou"] == 7
+    assert devs["37L"]["chassis_serial"] == SN and devs["07R"]["chassis_serial"] == SN2
+    assert {m["pos"] for m in p["macs"]} == {"37L", "07R"}
+    assert {r["pos"] for r in p["rungs"]} == {"37L", "07R"}
+    assert {c["pos"] for c in p["components"]} <= {"37L", "07R"}
+    assert p["rack_info"] == {"rack_sn": "RACK-T1", "sales": "S", "rack_index": 1,
+                              "elevation": elev}
+    assert p["sales"] == "S"
+
+
+def test_rack_payload_csv_names_and_columns():
+    import json
+    p, elev = _rack_payload()
+    docs = _docs(p)
+    tag = "OVH-RRORD-T-S-rack1-RACK-T1"
+    assert set(docs) == {f"{tag}-devices.csv", f"{tag}-firmware.csv", f"{tag}-inventory.csv",
+                         f"{tag}-elevation.json"}
+    assert docs[f"{tag}-devices.csv"].splitlines()[0].startswith("rack,pos,ou,serial")
+    assert "RACK-T1,37L,37," in docs[f"{tag}-devices.csv"]
+    assert json.loads(docs[f"{tag}-elevation.json"]) == elev
+    ej = [a for a in p["artifacts"] if a["path"].endswith("elevation.json")][0]
+    assert ej["content_type"] == "application/json"
+
+
+def test_archived_racks_reads_control_and_maps_errors():
+    import io, json
+    seen = []
+
+    def ok(req, timeout=None):
+        seen.append(req.full_url)
+        return io.BytesIO(json.dumps({"racks": [{"rack_sn": "R"}]}).encode())
+    assert finish.archived_racks("RRORD-T", base_url="http://x", opener=ok) == [{"rack_sn": "R"}]
+    assert seen == ["http://x/api/v1/order-archive/racks?order=RRORD-T"]
+
+    def bad(req, timeout=None):
+        raise urllib.error.URLError("down")
+    with pytest.raises(finish.FinishError) as e:
+        finish.archived_racks("RRORD-T", base_url="http://x", opener=bad)
+    assert e.value.status == 502

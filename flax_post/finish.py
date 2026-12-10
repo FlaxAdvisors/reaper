@@ -17,6 +17,7 @@ import json
 import os
 import re
 import urllib.error
+import urllib.parse
 import urllib.request
 
 from . import assign, inventory, records
@@ -41,9 +42,10 @@ COMPONENT_COLUMNS = ("serial", "kind", "model", "part_serial", "slot")
 CSV_KINDS = ("devices", "firmware", "inventory")
 
 
-def csv_names(customer, order_no, sales) -> dict:
-    """{kind: '<customer>-<order>[-<sales>]-<kind>.csv'}, filename-safe: rackpost's names."""
-    tag = f"{customer or 'customer'}-{order_no}" + (f"-{sales}" if sales else "")
+def csv_names(customer, order_no, sales, rack_tag=None) -> dict:
+    """{kind: '<customer>-<order>[-<sales>][-<rack_tag>]-<kind>.csv'}, filename-safe: rackpost's names."""
+    tag = f"{customer or 'customer'}-{order_no}" + (f"-{sales}" if sales else "") \
+        + (f"-{rack_tag}" if rack_tag else "")
     tag = re.sub(r"[^A-Za-z0-9._-]+", "_", tag).strip("_")
     return {k: f"{tag}-{k}.csv" for k in CSV_KINDS}
 
@@ -126,12 +128,18 @@ def _blob(content):
                  "gzip_b64": base64.b64encode(gzip.compress(raw)).decode()}
 
 
-def build_payload(order_no, mems, *, customer, sales, site, get_artifacts, closed_at=None) -> dict:
+def build_payload(order_no, mems, *, customer, sales, site, get_artifacts, closed_at=None,
+                  place=None, rack_sn="", rack_tag=None) -> dict:
+    """place ({serial: slot key}) is the rack lane: devices/macs/components/rungs are keyed by
+    slot, each CSV gains rack,pos,ou, and the payload names rack_sn. Without it: the loose lane."""
     devices, macs, comps, rungs, arts = [], [], [], [], []
     dev_rows, fw_rows, inv_rows = [], [], []
     total = 0
     for m in mems:
         sn, run_id, port = m["serial"], m["run_id"], m.get("port")
+        pos = place[sn] if place else sn
+        ou = int(pos[:2]) if place else None
+        at = {"rack": rack_sn, "pos": pos, "ou": ou} if place else {}
         result = m.get("result") or {}
         files = get_artifacts(m["bmc_mac"], run_id) or []
         by_name = {f["name"]: f for f in files}
@@ -162,7 +170,7 @@ def build_payload(order_no, mems, *, customer, sales, site, get_artifacts, close
         if raw.get("ipmitool-fru") and not SAFE_PATH.fullmatch(raw["ipmitool-fru"]):
             raw = {}
         devices.append({
-            "pos": sn, "ou": None, "kind": "server",
+            "pos": pos, "ou": ou, "kind": "server",
             "part": (parsed.get("fru") or {}).get("board_product"),
             "hostname": assign.hostname(order_no, port) if port else None,
             "chassis_serial": sn, "final_verdict": verdict, "ha_mode": None,
@@ -172,15 +180,15 @@ def build_payload(order_no, mems, *, customer, sales, site, get_artifacts, close
                          "raw": raw}})
         for role, mac in (("bmc", m.get("bmc_mac")), ("host", m.get("host_mac"))):
             if mac:
-                macs.append({"pos": sn, "role": role, "mac": mac})
+                macs.append({"pos": pos, "role": role, "mac": mac})
         fru = parsed.get("fru") or {}
         if fru.get("serial") == sn and _norm((parsed.get("bmc") or {}).get("mac")) == _norm(m["bmc_mac"]):
             for kind in ("cpu", "memory", "nic", "storage", "gpu"):
                 for c in parsed.get(kind) or []:
                     comp = {"kind": kind, "model": c.get("model") or c.get("part") or c.get("size"),
                             "serial": c.get("serial"), "slot": c.get("slot")}
-                    comps.append(dict(comp, pos=sn))
-                    inv_rows.append({"serial": sn, "kind": kind, "model": comp["model"],
+                    comps.append(dict(comp, pos=pos))
+                    inv_rows.append({**at, "serial": sn, "kind": kind, "model": comp["model"],
                                      "part_serial": comp["serial"], "slot": comp["slot"]})
         fw = result.get("fw") or {}
         nic_fw = "; ".join(sorted({d.get("current") for d in (fw.get("nic") or {}).get("devices") or []
@@ -190,10 +198,10 @@ def build_payload(order_no, mems, *, customer, sales, site, get_artifacts, close
             bmc_ver = ((parsed.get("bmc") or {}).get("version") or "").split()[:1] or [bmc_ver]
             bmc_ver = bmc_ver[0]
         profile = (result.get("pop") or {}).get("profile") or "server"
-        dev_rows.append({"kind": profile,
+        dev_rows.append({**at, "kind": profile,
                          "part": (parsed.get("fru") or {}).get("board_product"), "serial": sn,
                          "bmc_mac": m.get("bmc_mac"), "host_mac": m.get("host_mac")})
-        fw_rows.append({"kind": profile, "serial": sn,
+        fw_rows.append({**at, "kind": profile, "serial": sn,
                         "bios_version": (fw.get("bios") or {}).get("current")
                         or (parsed.get("bios") or {}).get("version"),
                         "bmc_version": bmc_ver, "nic_firmware": nic_fw or None,
@@ -202,31 +210,62 @@ def build_payload(order_no, mems, *, customer, sales, site, get_artifacts, close
         steps = ((result.get("qual") or {}).get("steps") or {})
         for name in sorted((set(steps) | set(stage_paths)) - {n for n in stage_paths
                                                              if n.startswith("deploy-")}):
-            rungs.append({"pos": sn, "stage": "Qualify", "rung": name,
+            rungs.append({"pos": pos, "stage": "Qualify", "rung": name,
                           "verdict": (steps.get(name) or {}).get("status"),
                           "finished_at": fin, "artifacts": sorted(stage_paths.get(name, []))})
         dsteps = (result.get("deploy") or {}).get("steps") or {}
         for name, st in dsteps.items():
-            rungs.append({"pos": sn, "stage": "Deploy", "rung": name,
+            rungs.append({"pos": pos, "stage": "Deploy", "rung": name,
                           "verdict": (st or {}).get("status"), "finished_at": fin,
                           "artifacts": sorted(stage_paths.get(name if name.startswith("deploy-")
                                                              else "deploy-" + name, []))})
-        rungs.append({"pos": sn, "stage": "Done", "rung": "done",
+        rungs.append({"pos": pos, "stage": "Done", "rung": "done",
                       "verdict": (result.get("done") or {}).get("verdict") or m.get("verdict"),
                       "finished_at": fin, "artifacts": []})
-    names = csv_names(customer, order_no, sales)
+    names = csv_names(customer, order_no, sales, rack_tag)
+    lead = ("rack", "pos", "ou") if place else ()
     for kind, cols, rows_ in (("devices", DEVICE_COLUMNS, dev_rows),
                               ("firmware", FIRMWARE_COLUMNS, fw_rows),
                               ("inventory", COMPONENT_COLUMNS, inv_rows)):
-        _data, meta = _blob(_csv_text(cols, rows_))
+        _data, meta = _blob(_csv_text(lead + cols, rows_))
         meta["content_type"] = "text/csv"
         arts.append(dict(path=names[kind], status="stored", **meta))
-    return {"order_id": order_no, "rack": "", "customer": customer, "site": site,
+    return {"order_id": order_no, "rack": rack_sn if place else "", "customer": customer, "site": site,
             "sales": sales or None,
             "closed_at": closed_at or datetime.datetime.now(datetime.timezone.utc).isoformat(),
             "order_dir": None, "closed_by": "post",
             "devices": devices, "macs": macs, "components": comps, "rungs": rungs,
             "artifacts": arts}
+
+
+def build_rack_payload(order_no, members_by_pos, *, customer, sales, site, rack_sn, rack_index,
+                       elevation, get_artifacts, closed_at=None) -> dict:
+    """build_payload for one rack: each member sits at its slot key; carries rack_info and the
+    elevation as a stored JSON document."""
+    tag = f"rack{rack_index}-{rack_sn}"
+    place = {m["serial"]: pos for pos, m in members_by_pos.items()}
+    mems = [members_by_pos[pos] for pos in sorted(members_by_pos)]
+    p = build_payload(order_no, mems, customer=customer, sales=sales, site=site,
+                      get_artifacts=get_artifacts, closed_at=closed_at,
+                      place=place, rack_sn=rack_sn, rack_tag=tag)
+    name = csv_names(customer, order_no, sales, tag)["devices"][:-len("devices.csv")] + "elevation.json"
+    _data, meta = _blob(json.dumps(elevation, indent=1))
+    meta["content_type"] = "application/json"
+    p["artifacts"].append(dict(path=name, status="stored", **meta))
+    p["rack_info"] = {"rack_sn": rack_sn, "sales": sales, "rack_index": rack_index,
+                      "elevation": elevation}
+    return p
+
+
+def archived_racks(order_no, *, base_url=None, opener=urllib.request.urlopen) -> list:
+    """The racks already archived under an order (flax-control's read)."""
+    url = (base_url or os.environ.get("FLAX_CONTROL_URL", DEFAULT_URL)).rstrip("/") \
+        + "/api/v1/order-archive/racks?" + urllib.parse.urlencode({"order": order_no})
+    try:
+        with opener(urllib.request.Request(url), timeout=30) as r:
+            return json.loads(r.read() or b"{}").get("racks") or []
+    except (urllib.error.URLError, OSError, ValueError) as e:
+        raise FinishError(502, "flax-control racks read failed: %s" % e) from None
 
 
 def send(payload, *, base_url=None, opener=urllib.request.urlopen) -> dict:

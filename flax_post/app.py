@@ -12,7 +12,7 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from starlette.concurrency import run_in_threadpool
 
-from . import actions, assign, blades, finish, blocklist, consume, db, geometry, inventory, population, queries, records, state, stepinfo
+from . import actions, assign, blades, elevations, finish, blocklist, consume, db, geometry, inventory, population, queries, records, state, stepinfo
 from .observe import host_qual
 from .qualclient import QualClient, QualUnreachable
 from .version import __version__
@@ -207,6 +207,98 @@ async def api_finish(request: Request) -> JSONResponse:
         return JSONResponse({"ok": False, "reason": e.message}, status_code=e.status)
     state.mark_finished(order_no, sales=sales, customer=customer, counts=counts)
     return JSONResponse({"ok": True, "archived": counts, "left_out": len(left)})
+
+
+_RACK_SN_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{1,63}$")
+
+
+def _rack_request(body):
+    """Validate a rack-preview / finish-rack body: (args dict, None) or (None, reason)."""
+    order = (body.get("order") or "").strip()
+    sales = (body.get("sales") or "").strip()
+    rack_sn = (body.get("rack_sn") or "").strip()
+    idx = body.get("rack_index")
+    if not order:
+        return None, "no order"
+    if not sales or not _SALES_RE.match(sales):
+        return None, "sales required (letters, digits, . _ -)"
+    if not _RACK_SN_RE.match(rack_sn):
+        return None, "rack serial: 2-64 of letters, digits, . _ -"
+    if isinstance(idx, bool) or not isinstance(idx, int) or idx < 1:
+        return None, "rack index must be a whole number, 1 or more"
+    grid = body.get("grid")
+    if grid is None and isinstance(body.get("paste"), str):
+        grid = elevations.parse_paste(body["paste"])
+        t = elevations.TEMPLATES.get(body.get("template") or "ocp-48-3x16")
+        if t:       # parse_paste drops trailing blank lines: an empty bottom is still the bottom
+            ous = [o for o in t["rows"] if o is not None]
+            grid += [[""] * len(t["columns"]) for _ in range(len(ous) - len(grid))]
+    if not isinstance(grid, list) or not all(isinstance(r, list) for r in grid):
+        return None, "no grid"
+    try:
+        elev = elevations.expand(body.get("template") or "ocp-48-3x16",
+                                 [[str(c) if c is not None else "" for c in r] for r in grid])
+    except ValueError as e:
+        return None, str(e)
+    return {"order": order, "sales": sales, "rack_sn": rack_sn, "rack_index": idx,
+            "elevation": elev}, None
+
+
+def _rack_context(a):
+    runs = state.runs_under(a["order"])
+    archived = finish.archived_racks(a["order"])
+    by_pos, blockers = finish.rack_check(a["order"], a["elevation"], runs, archived, a["rack_sn"])
+    return by_pos, blockers, (state.order_row(a["order"]).get("customer") or "").strip()
+
+
+@app.post("/api/v1/orders/rack-preview")
+async def api_rack_preview(request: Request) -> JSONResponse:
+    a, err = _rack_request(await request.json())
+    if err:
+        return JSONResponse({"ok": False, "reason": err}, status_code=400)
+    try:
+        by_pos, blockers, customer = await run_in_threadpool(_rack_context, a)
+    except finish.FinishError as e:
+        return JSONResponse({"ok": False, "reason": e.message}, status_code=e.status)
+    elev = a["elevation"]
+    why = {b["pos"]: b["why"] for b in blockers}
+    slots = []
+    for o in [o for o in elev["rows"] if o is not None]:
+        for c in elev["columns"]:
+            pos = f"{o:02d}{c}"
+            sn = elev["slots"].get(pos)
+            m = by_pos.get(pos) or {}
+            slots.append({"pos": pos, "ou": o, "col": c, "serial": sn,
+                          "status": "empty" if not sn else "blocked" if pos in why else "done",
+                          "why": why.get(pos), "run_id": m.get("run_id"),
+                          "bmc_mac": m.get("bmc_mac")})
+    return JSONResponse({"ok": True, "customer": customer, "elevation": elev,
+                         "slots": slots, "blockers": blockers})
+
+
+@app.post("/api/v1/orders/finish-rack")
+async def api_finish_rack(request: Request) -> JSONResponse:
+    """Archive one rack of an order under its rack serial. Never marks the order finished."""
+    a, err = _rack_request(await request.json())
+    if err:
+        return JSONResponse({"ok": False, "reason": err}, status_code=400)
+    try:
+        by_pos, blockers, customer = await run_in_threadpool(_rack_context, a)
+        if not customer:
+            return JSONResponse({"ok": False, "reason": "customer required"}, status_code=400)
+        if blockers:
+            return JSONResponse({"ok": False, "blockers": blockers}, status_code=409)
+        if not by_pos:
+            return JSONResponse({"ok": False, "reason": "no serials in the rack"}, status_code=400)
+        payload = await run_in_threadpool(
+            lambda: finish.build_rack_payload(
+                a["order"], by_pos, customer=customer, sales=a["sales"], site=_site(),
+                rack_sn=a["rack_sn"], rack_index=a["rack_index"], elevation=a["elevation"],
+                get_artifacts=state.artifacts_for))
+        counts = await run_in_threadpool(finish.send, payload)
+    except finish.FinishError as e:
+        return JSONResponse({"ok": False, "reason": e.message}, status_code=e.status)
+    return JSONResponse({"ok": True, "archived": counts})
 
 
 @app.get("/api/v1/blades")

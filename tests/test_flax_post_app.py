@@ -654,3 +654,85 @@ def test_own_drawer_save_folds_into_the_header(client):
 def test_header_order_field_is_wider(client):
     css = client.get("/web-static/rack.css").text
     assert 'input[name="post-order"]' in css
+
+
+# --- rack finish ----------------------------------------------------------------
+def _rack_world(monkeypatch, customer="OVH", runs=None, sent=None, archived=()):
+    from flax_post import app as app_module
+    marked = []
+    run = {"bmc_mac": "aa:01", "serial": "SN1", "run_id": "r1", "verdict": "pass",
+           "finished_at": 5, "port": "et1b1", "host_mac": "aa:02", "result": {}}
+    monkeypatch.setattr(app_module.state, "runs_under", lambda o: [run] if runs is None else runs)
+    monkeypatch.setattr(app_module.state, "order_row",
+                        lambda o: {"customer": customer, "sales": "S"})
+    monkeypatch.setattr(app_module.state, "artifacts_for", lambda *a: [])
+    monkeypatch.setattr(app_module.state, "mark_finished", lambda *a, **k: marked.append(a))
+    monkeypatch.setattr(app_module.finish, "archived_racks", lambda o, **k: list(archived))
+    monkeypatch.setattr(app_module.finish, "send",
+                        lambda p, **k: (sent.append(p) if sent is not None else None) or {"devices": 1})
+    return marked
+
+
+def _rack_body(**kw):
+    grid = [[""] * 3 for _ in range(16)]
+    grid[0][0] = "SN1"
+    grid[1][2] = "SN2"
+    b = {"order": "RRORD-T", "sales": "S", "rack_index": 1, "rack_sn": "RACK-T1",
+         "template": "ocp-48-3x16", "grid": grid}
+    b.update(kw)
+    return b
+
+
+def test_rack_preview_reports_blockers(client, monkeypatch):
+    _rack_world(monkeypatch)
+    r = client.post("/api/v1/orders/rack-preview", json=_rack_body())
+    j = r.json()
+    assert r.status_code == 200 and j["customer"] == "OVH"
+    st = {s["pos"]: s for s in j["slots"]}
+    assert st["37L"]["status"] == "done" and st["37L"]["run_id"] == "r1"
+    assert st["35R"]["status"] == "blocked" and st["35R"]["why"] == "no run under RRORD-T"
+    assert st["37C"]["status"] == "empty"
+    assert [b["pos"] for b in j["blockers"]] == ["35R"]
+
+
+def test_finish_rack_409_on_blockers_sends_nothing(client, monkeypatch):
+    sent = []
+    marked = _rack_world(monkeypatch, sent=sent)
+    r = client.post("/api/v1/orders/finish-rack", json=_rack_body())
+    assert r.status_code == 409 and r.json()["ok"] is False and r.json()["blockers"]
+    assert sent == [] and marked == []
+
+
+def test_finish_rack_blank_customer_400(client, monkeypatch):
+    sent = []
+    _rack_world(monkeypatch, customer=" ", sent=sent)
+    assert client.post("/api/v1/orders/finish-rack", json=_rack_body()).status_code == 400
+    assert sent == []
+
+
+def test_finish_rack_bad_body_400(client, monkeypatch):
+    _rack_world(monkeypatch)
+    for kw in ({"rack_sn": "x"}, {"sales": "bad sales"}, {"rack_index": 0},
+               {"template": "nope"}, {"grid": [["a"]]}, {"order": ""}):
+        r = client.post("/api/v1/orders/finish-rack", json=_rack_body(**kw))
+        assert r.status_code == 400 and r.json()["ok"] is False, kw
+
+
+def test_finish_rack_ok_does_not_mark_order_finished(client, monkeypatch):
+    sent = []
+    run2 = {"bmc_mac": "aa:03", "serial": "SN2", "run_id": "r2", "verdict": "pass",
+            "finished_at": 6, "port": "et1b2", "host_mac": "aa:04", "result": {}}
+    run1 = {"bmc_mac": "aa:01", "serial": "SN1", "run_id": "r1", "verdict": "pass",
+            "finished_at": 5, "port": "et1b1", "host_mac": "aa:02", "result": {}}
+    marked = _rack_world(monkeypatch, runs=[run1, run2], sent=sent)
+    r = client.post("/api/v1/orders/finish-rack", json=_rack_body())
+    assert r.status_code == 200 and r.json() == {"ok": True, "archived": {"devices": 1}}
+    assert marked == [] and sent[0]["rack"] == "RACK-T1"
+    assert {d["pos"] for d in sent[0]["devices"]} == {"37L", "35R"}
+
+
+def test_rack_preview_accepts_paste(client, monkeypatch):
+    _rack_world(monkeypatch)
+    paste = "SN1\t\t\n" + "\t\t\n" * 15
+    r = client.post("/api/v1/orders/rack-preview", json=_rack_body(grid=None, paste=paste))
+    assert r.status_code == 200 and r.json()["slots"][0]["serial"] == "SN1"
