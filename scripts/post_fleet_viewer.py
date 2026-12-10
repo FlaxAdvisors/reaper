@@ -714,8 +714,8 @@ def fetch_archive_device(order, rack, pos):
         "macs": _psql_rows(f"SELECT role,mac FROM rackpost.order_mac WHERE {key} ORDER BY role",
                            ["role", "mac"]),
         "components": _psql_rows(
-            f"SELECT kind,model,serial,slot FROM rackpost.order_component WHERE {key} "
-            "ORDER BY kind,slot,serial", ["kind", "model", "serial", "slot"]),
+            f"SELECT kind,model,serial,slot,mac FROM rackpost.order_component WHERE {key} "
+            "ORDER BY kind,slot,serial", ["kind", "model", "serial", "slot", "mac"]),
         "rungs": _psql_rows(
             f"SELECT stage,rung,verdict,finished_at,artifacts FROM rackpost.order_rung WHERE {key} "
             "ORDER BY stage,rung", ["stage", "rung", "verdict", "finished_at", "artifacts"]),
@@ -958,7 +958,8 @@ def render_archive_device_page(order, rack, pos):
                    for m in d["macs"])
     comps = "".join(
         f"<tr><td>{_esc(c['kind'])}</td><td>{_esc(c['model'])}</td><td class='mono'>{_esc(c['serial'])}</td>"
-        f"<td>{_esc(c['slot'])}</td></tr>" for c in d["components"])
+        f"<td>{_esc(c['slot'])}</td><td class='mono'>{_esc(c.get('mac'))}</td></tr>"
+        for c in d["components"])
 
     files = fetch_archive_files(dev["order_id"], dev["rack"])
     link = lambda path: _file_link(dev["order_id"], dev["rack"], path, files)  # noqa: E731
@@ -983,8 +984,8 @@ def render_archive_device_page(order, rack, pos):
             + _archive_identity(dev.get("identity"), link) +
             "<h3>MACs</h3><table><thead><tr><th>role</th><th>mac</th></tr></thead>"
             f"<tbody>{macs or none(2)}</tbody></table>"
-            "<h3>components</h3><table><thead><tr><th>kind</th><th>model</th><th>serial</th><th>slot</th></tr></thead>"
-            f"<tbody>{comps or none(4)}</tbody></table>"
+            "<h3>components</h3><table><thead><tr><th>kind</th><th>model</th><th>serial</th><th>slot</th><th>mac</th></tr></thead>"
+            f"<tbody>{comps or none(5)}</tbody></table>"
             "<h3>rungs</h3><table><thead><tr><th>stage</th><th>rung</th><th>verdict</th><th>finished</th>"
             f"<th>artifacts</th></tr></thead><tbody>{rungs or none(5)}</tbody></table>")
     return SUBPAGE.format(title=f"archive {_esc(dev.get('hostname') or pos)}", body=body)

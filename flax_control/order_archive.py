@@ -234,9 +234,16 @@ def _rows(payload: dict) -> tuple[dict, dict[str, list[tuple]]]:
     comps = []
     for c in _list(payload, "components"):
         pos = _str(c.get("pos"), "component pos", empty=False)
+        mac = None
+        if c.get("mac"):
+            try:
+                h = _mac_hex(c.get("mac"))
+            except BadMac as e:
+                raise BadValue(f"{pos} component mac: {e}") from None
+            mac = ":".join(h[i:i + 2] for i in range(0, 12, 2))
         comps.append((oid, rack, pos, _str(c.get("kind"), f"{pos} kind", empty=False),
                       *(_str(c.get(k), f"{pos} {k}", null=True)
-                        for k in ("model", "serial", "slot"))))
+                        for k in ("model", "serial", "slot")), mac))
     rungs = []
     for r in _list(payload, "rungs"):
         pos = _str(r.get("pos"), "rung pos", empty=False)
@@ -278,7 +285,7 @@ _INSERT = {
     "order_mac": "INSERT INTO rackpost.order_mac (order_id, rack, pos, role, mac) "
                  "VALUES (%s, %s, %s, %s, %s)",
     "order_component": "INSERT INTO rackpost.order_component (order_id, rack, pos, kind, "
-                       "model, serial, slot) VALUES (%s, %s, %s, %s, %s, %s, %s)",
+                       "model, serial, slot, mac) VALUES (%s, %s, %s, %s, %s, %s, %s, %s)",
     "order_rung": "INSERT INTO rackpost.order_rung (order_id, rack, pos, stage, rung, "
                   "verdict, finished_at, artifacts) VALUES (%s, %s, %s, %s, %s, %s, %s, %s)",
     "order_artifact": "INSERT INTO rackpost.order_artifact (order_id, rack, path, status, "

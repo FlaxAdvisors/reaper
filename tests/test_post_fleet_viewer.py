@@ -361,7 +361,9 @@ def _fake_archive(monkeypatch, devs=(_ADEV,), racks=()):
         if "FROM rackpost.order_mac" in query:
             return [{"role": "bmc", "mac": "88:e9:a4:77:de:38"}]
         if "FROM rackpost.order_component" in query:
-            return [{"kind": "dimm", "model": "M1", "serial": "DIMMSN1", "slot": "A1"}]
+            return [{"kind": "dimm", "model": "M1", "serial": "DIMMSN1", "slot": "A1", "mac": ""},
+                    {"kind": "nic", "model": "CX4", "serial": "ACA1", "slot": "19:00.1",
+                     "mac": "b8:83:03:a1:1e:e1"}]
         if "FROM rackpost.order_rung" in query:
             return [{"stage": "qualify", "rung": "fio", "verdict": "pass", "finished_at": "t",
                      "artifacts": '["qualify/fio.log"]'}]
@@ -419,7 +421,8 @@ def test_archive_customer_and_device_pages(monkeypatch):
     cust = pfv.render_archive_page(customer="F4")
     assert "order RRORD-101" in cust and "QTFCQ0AAA" in cust
     dev = pfv.render_archive_device_page("RRORD-101", "", "14L")
-    for want in ("88:e9:a4:77:de:38", "DIMMSN1", "qualify/fio.log", "fio"):
+    for want in ("88:e9:a4:77:de:38", "DIMMSN1", "qualify/fio.log", "fio",
+                 "<th>mac</th>", "<td class='mono'>b8:83:03:a1:1e:e1</td>"):
         assert want in dev
     assert 'href="/archive"' in dev
 

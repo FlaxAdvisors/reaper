@@ -38,7 +38,7 @@ DEVICE_COLUMNS = ("serial", "kind", "part", "bmc_mac", "host_mac",
                   "fabric_a_mac", "fabric_b_mac", "mgmt_port", "fabric_a_port", "fabric_b_port")
 FIRMWARE_COLUMNS = ("serial", "kind", "bios_version", "bmc_version",
                     "bmc_rom_version", "nic_firmware", "qualify", "deploy", "ha_mode", "done")
-COMPONENT_COLUMNS = ("serial", "kind", "model", "part_serial", "slot")
+COMPONENT_COLUMNS = ("serial", "kind", "model", "part_serial", "slot", "mac")
 CSV_KINDS = ("devices", "firmware", "inventory")
 
 
@@ -185,11 +185,14 @@ def build_payload(order_no, mems, *, customer, sales, site, get_artifacts, close
         if fru.get("serial") == sn and _norm((parsed.get("bmc") or {}).get("mac")) == _norm(m["bmc_mac"]):
             for kind in ("cpu", "memory", "nic", "storage", "gpu"):
                 for c in parsed.get(kind) or []:
+                    # a NIC row is one port: its card's serial, its PCI function, its own MAC
                     comp = {"kind": kind, "model": c.get("model") or c.get("part") or c.get("size"),
-                            "serial": c.get("serial"), "slot": c.get("slot")}
+                            "serial": c.get("serial") or None, "slot": c.get("slot") or c.get("bus"),
+                            "mac": c.get("mac") or None}
                     comps.append(dict(comp, pos=pos))
                     inv_rows.append({**at, "serial": sn, "kind": kind, "model": comp["model"],
-                                     "part_serial": comp["serial"], "slot": comp["slot"]})
+                                     "part_serial": comp["serial"], "slot": comp["slot"],
+                                     "mac": comp["mac"]})
         fw = result.get("fw") or {}
         nic_fw = "; ".join(sorted({d.get("current") for d in (fw.get("nic") or {}).get("devices") or []
                                    if d.get("current")}))

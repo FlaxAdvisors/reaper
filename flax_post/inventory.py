@@ -74,8 +74,10 @@ _MEM_RE = re.compile(
     r"(?P<speed>[^,]+),\s*(?P<mfg>[^,]+),\s*(?P<serial>[^,]+),\s*(?P<part>.+)$"
 )
 _NIC_RE = re.compile(
-    r'^BusID:\s*\S+,\s*Eth MAC:\s*(?P<mac>\S+),\s*Model:\s*"(?P<model>[^"]+)"'
+    r'^BusID:\s*(?P<bus>\S+),\s*Eth MAC:\s*(?P<mac>\S+),\s*Model:\s*"(?P<model>[^"]+)"'
 )
+# the port's CARD serial (both ports of a dual-port card print the same one); follows its port
+_NIC_SN_RE = re.compile(r'^BusID:\s*(?P<bus>\S+),\s*\[SN\] Serial number:\s*(?P<serial>\S.*?)\s*$')
 _BLOCK_CTLR_RE = re.compile(
     r'^Handle_:\s*\d+,\s*BusID:\s*\S+,\s*Model:\s*"(?P<model>[^"]+)"'
 )
@@ -147,7 +149,14 @@ def parse(verbose_text: str, family_map=None) -> dict:
             continue
         m = _NIC_RE.match(line)
         if m:
-            nic.append({"mac": m.group("mac"), "model": m.group("model").strip()})
+            nic.append({"mac": m.group("mac"), "bus": m.group("bus").rstrip(","), "serial": "",
+                        "model": m.group("model").strip()})
+            continue
+        m = _NIC_SN_RE.match(line)
+        if m:
+            for n in nic:
+                if n["bus"] == m.group("bus").rstrip(","):
+                    n["serial"] = m.group("serial")
             continue
         if _STORAGE_LINE_RE.match(line):
             model_m = _STORAGE_MODEL_RE.search(line)

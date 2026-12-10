@@ -52,7 +52,7 @@ def test_parse_node_c_disk_cpu_and_memory_counts_and_values():
 
 def test_parse_node_c_disk_nic():
     sections = inventory.parse(_read("node-c-disk.verbose.txt"))
-    assert sections["nic"] == [{
+    assert [{k: n[k] for k in ("mac", "model")} for n in sections["nic"]] == [{
         "mac": "98:03:9b:a8:f1:ea",
         "model": "Mellanox MCX4411A-ACQN, ConnectX-4 Lx EN OCP, 1x25Gb",
     }]
@@ -127,9 +127,27 @@ def test_parse_node_a_nic_count_and_first_model():
     sections = inventory.parse(_read("node-a.verbose.txt"))
     assert len(sections["nic"]) == 3
     assert sections["nic"][0] == {
-        "mac": "50:6b:4b:cd:5e:9a",
+        "mac": "50:6b:4b:cd:5e:9a", "bus": "5e:00.0", "serial": "MT1820K25426",
         "model": "Mellanox MCX4411A-ACQN, ConnectX-4 Lx EN OCP, 1x25Gb",
     }
+
+
+def test_parse_nic_port_rows_carry_bus_and_card_serial():
+    """One row per port (its own MAC + PCI function); the [SN] line that follows each
+    port names the CARD, so both ports of a dual-port card share it."""
+    nics = inventory.parse(_read("node-a.verbose.txt"))["nic"]
+    assert [(n["bus"], n["mac"], n["serial"]) for n in nics] == [
+        ("5e:00.0", "50:6b:4b:cd:5e:9a", "MT1820K25426"),
+        ("19:00.0", "b8:83:03:a1:1e:e0", "ACA94501TS"),
+        ("19:00.1", "b8:83:03:a1:1e:e1", "ACA94501TS"),
+    ]
+
+
+def test_parse_nic_without_sn_line_has_blank_serial():
+    text = ('BusID: 3b:00.0, Eth MAC: 0c:42:a1:00:00:01, Model: "Some NIC", Interface: eth0\n'
+            'BusID: 3b:00.0, firmware-version: 1.2.3\n')
+    assert inventory.parse(text)["nic"] == [
+        {"mac": "0c:42:a1:00:00:01", "bus": "3b:00.0", "serial": "", "model": "Some NIC"}]
 
 
 def test_parse_empty_text_returns_all_empty_sections():

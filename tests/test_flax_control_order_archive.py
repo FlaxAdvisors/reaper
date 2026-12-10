@@ -70,7 +70,8 @@ def test_bad_order_id_400(monkeypatch):
                 {**_payload(), "artifacts": [dict(_art("x.txt"), gzip_b64="not gzip!")]},
                 {**_payload(), "artifacts": [dict(_art("x.txt"), status="lost")]},
                 {**_payload(), "artifacts": [_art("x.txt"), _art("x.txt")]},
-                {**_payload(), "closed_by": "triage"}):
+                {**_payload(), "closed_by": "triage"},
+                {**_payload(), "components": [{"pos": "P0", "kind": "nic", "mac": "not-a-mac"}]}):
         r = c.post("/api/v1/order-archive", json=bad)
         assert r.status_code == 400 and r.json()["error"]
 
@@ -127,6 +128,16 @@ def _rows(c, rack):
     return {t: sorted(map(tuple, c.execute(
         f"SELECT * FROM rackpost.{t} WHERE order_id = %s AND rack = %s ORDER BY 1",
         (ORDER, rack)).fetchall())) for t in order_archive.TABLES}
+
+
+def test_component_mac_roundtrip(conn):
+    p = _payload()
+    p["components"].append({"pos": "P0", "kind": "nic", "model": "CX4", "serial": "ACA1",
+                            "slot": "19:00.1", "mac": "B8:83:03:A1:1E:E1"})
+    order_archive.replace(p)
+    got = conn.execute("SELECT kind, mac::text FROM rackpost.order_component WHERE order_id = %s "
+                       "ORDER BY kind", (ORDER,)).fetchall()
+    assert got == [("disk", None), ("nic", "b8:83:03:a1:1e:e1")]
 
 
 def test_replace_is_idempotent(conn):

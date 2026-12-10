@@ -310,9 +310,9 @@
             </div>
             <div v-if="inv.sections.nic && inv.sections.nic.length">
               <div class="section-l">NIC</div>
-              <table class="inv-tbl"><thead><tr><th>MAC</th><th>Model</th></tr></thead>
+              <table class="inv-tbl"><thead><tr><th>MAC</th><th>PCI</th><th>Serial</th><th>Model</th></tr></thead>
                 <tbody><tr v-for="n in inv.sections.nic" :class="groupColor(inv.sections.nic,'model',n.model)">
-                  <td class="mono">{{n.mac}}</td><td>{{n.model}}</td></tr></tbody></table>
+                  <td class="mono">{{n.mac}}</td><td class="mono">{{n.bus}}</td><td class="mono">{{n.serial}}</td><td>{{n.model}}</td></tr></tbody></table>
             </div>
             <div v-if="inv.sections.storage && inv.sections.storage.length">
               <div class="section-l">Storage</div>
@@ -379,9 +379,9 @@
             </div>
             <div v-if="inv.sections.nic && inv.sections.nic.length">
               <div class="section-l">NIC ({{inv.sections.nic.length}})</div>
-              <table class="inv-tbl"><thead><tr><th>MAC</th><th>Model</th></tr></thead>
+              <table class="inv-tbl"><thead><tr><th>MAC</th><th>PCI</th><th>Serial</th><th>Model</th></tr></thead>
                 <tbody><tr v-for="n in inv.sections.nic" :class="groupColor(inv.sections.nic,'model',n.model)">
-                  <td class="mono">{{n.mac}}</td><td>{{n.model}}</td></tr></tbody></table>
+                  <td class="mono">{{n.mac}}</td><td class="mono">{{n.bus}}</td><td class="mono">{{n.serial}}</td><td>{{n.model}}</td></tr></tbody></table>
             </div>
             <div v-if="inv.sections.storage && inv.sections.storage.length">
               <div class="section-l">Storage ({{inv.sections.storage.length}})</div>

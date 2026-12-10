@@ -162,7 +162,7 @@ def test_csv_columns_drop_pos_and_ou_and_lead_with_serial():
     assert finish.DEVICE_COLUMNS[0] == "serial" and finish.FIRMWARE_COLUMNS[0] == "serial"
     for cols in (finish.DEVICE_COLUMNS, finish.FIRMWARE_COLUMNS, finish.COMPONENT_COLUMNS):
         assert "pos" not in cols and "ou" not in cols
-    assert finish.COMPONENT_COLUMNS == ("serial", "kind", "model", "part_serial", "slot")
+    assert finish.COMPONENT_COLUMNS == ("serial", "kind", "model", "part_serial", "slot", "mac")
 
 
 def test_csv_kind_is_the_node_config_profile():
@@ -181,10 +181,27 @@ def test_csv_kind_without_a_profile_stays_server():
 
 def test_inventory_csv_rows_name_the_device_serial_then_the_part():
     lines = _docs(_payload([_run()]))["Acme-RRORD-100-S-1-inventory.csv"].splitlines()
-    assert lines[0] == "serial,kind,model,part_serial,slot"
+    assert lines[0] == "serial,kind,model,part_serial,slot,mac"
     assert len(lines) > 1
     assert all(l.split(",")[0] == SN and l.split(",")[1] in ("cpu", "memory", "nic", "storage", "gpu")
                for l in lines[1:])
+
+
+def test_nic_components_carry_card_serial_bus_slot_and_port_mac():
+    """macinv -v names each NIC port's card SN and PCI function: the archive row and the
+    inventory CSV carry them, plus the port MAC (blank for non-NIC parts)."""
+    from flax_control import order_archive
+    p = _payload([_run()])
+    nics = sorted((c["slot"], c["serial"], c["mac"]) for c in p["components"] if c["kind"] == "nic")
+    assert nics == [("19:00.0", "ACA94501TS", "b8:83:03:a1:1e:e0"),
+                    ("19:00.1", "ACA94501TS", "b8:83:03:a1:1e:e1"),
+                    ("5e:00.0", "MT1820K25426", "50:6b:4b:cd:5e:9a")]
+    assert all(c.get("mac") is None for c in p["components"] if c["kind"] != "nic")
+    inv = _docs(p)["Acme-RRORD-100-S-1-inventory.csv"]
+    assert f'{SN},nic,"Mellanox Stand-up ConnectX-4 Lx EN' in inv
+    assert ",ACA94501TS,19:00.1,b8:83:03:a1:1e:e1" in inv
+    rows = order_archive._rows(p)[1]["order_component"]
+    assert ("b8:83:03:a1:1e:e1" in {r[-1] for r in rows}) and None in {r[-1] for r in rows}
 
 
 # ---- rack_check ----
