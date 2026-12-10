@@ -245,7 +245,7 @@
           <textarea class="fld rk-paste" name="rack-paste" v-model="finRack.paste" @input="finRack.preview = null" rows="6" placeholder="copy the LEFT/CENTER/RIGHT columns, 16 rows"></textarea>
           <div class="m-actions"><button :disabled="finRack.busy" @click="previewRack()">Preview</button></div>
           <div class="rk-grid" v-if="finRack.preview">
-            <p class="m-sub">customer <b>{{finRack.preview.customer || '—'}}</b> · {{finRack.preview.blockers.length}} blocked</p>
+            <p class="m-sub">customer <b>{{finRack.preview?.customer || '—'}}</b> · {{(finRack.preview?.blockers || []).length}} blocked</p>
             <div v-for="r in rackRows()" :class="r.gap ? 'rk-gap' : 'rk-row'">
               <div v-for="s in (r.tiles || [])" class="rk-tile" :class="s.status" :title="rackTileTitle(s)">
                 <span class="rk-pos">OU {{s.ou}} · {{s.col}}</span>
