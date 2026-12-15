@@ -54,6 +54,20 @@ def test_tls_nginx_routes_only_in_post_block():
     _check_post_only(conf, "post.")
 
 
+def test_bare_prefix_redirects_to_slash_in_post_block_only():
+    # /rr1041 (no slash) fell through to the post app ({"detail":"Not Found"}), 2026-12-15
+    redirect = 'location ~ "^/([a-z]{2}[0-9]{3,4}[a-z]?)$" {\n        return 301 /$1/;'
+    lab = "location ~ \"^/(howlin|c2g)$\" {\n        return 301 /$1/;"
+    for role, name in (("apply_bang_services", "nginx-lab-ui.conf.j2"),
+                       ("apply_flax_stack", "nginx.conf.j2")):
+        servers = _servers(_render(role, name, dict(CTX, rackpost_lab_prefixes=["howlin", "c2g"])))
+        for k, blk in servers.items():
+            assert (redirect in blk) == k.startswith("post."), (name, k)
+            assert (lab in blk) == k.startswith("post."), (name, k)
+    assert re.fullmatch(r"^/([a-z]{2}[0-9]{3,4}[a-z]?)$".replace("^", "").replace("$", ""),
+                        "/rr1041")
+
+
 def test_unit_and_wrapper():
     defaults = yaml.safe_load(open(f"{ROLES}/apply_rackpost/defaults/main.yml"))
     unit = _render("apply_rackpost", "flax-rackpost.service.j2", defaults)

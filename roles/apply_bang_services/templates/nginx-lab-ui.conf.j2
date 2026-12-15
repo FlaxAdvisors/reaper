@@ -77,6 +77,10 @@ server {
     }
 
     # rackpost order server: per-rack pages /<prefix>/ (e.g. /rr101/, /rr1041/) and /rackpost/.
+    # the bare /<prefix> (no slash) would fall through to the post app: send it to /<prefix>/
+    location ~ "^/([a-z]{2}[0-9]{3,4}[a-z]?)$" {
+        return 301 /$1/;
+    }
     location ~ "^/[a-z]{2}[0-9]{3,4}[a-z]?/" {
         proxy_pass         http://127.0.0.1:8452;
         proxy_http_version 1.1;
@@ -88,6 +92,9 @@ server {
     }
 {% if rackpost_lab_prefixes | default([]) %}
     # rackpost lab racks, by name (/howlin/): rackpost_lab_prefixes in the site group_vars
+    location ~ "^/({{ rackpost_lab_prefixes | join('|') }})$" {
+        return 301 /$1/;
+    }
     location ~ "^/({{ rackpost_lab_prefixes | join('|') }})/" {
         proxy_pass         http://127.0.0.1:8452;
         proxy_http_version 1.1;
