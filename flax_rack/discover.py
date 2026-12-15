@@ -175,7 +175,8 @@ def matcher_for(d: Device) -> Matcher | None:
 def match(g: Geometry, fdb: list[FdbEntry], switch_id: str = "C") -> Match:
     sw = next((s for s in g.switches if s.id == switch_id), None)
     uplinks = set(sw.uplink_ports) if sw else set()
-    by_port = _port_macs(fdb, sw)
+    # a shared site switch: only its watched ports are the rack's
+    by_port = {k: v for k, v in _port_macs(fdb, sw).items() if sw is None or sw.watches(k[0])}
     assigned: set[PortKey] = set()
     devices: dict[str, DeviceMatch] = {}
     for d in g.devices:

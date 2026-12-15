@@ -172,6 +172,21 @@ def read_fdb(host, nos, cred, *, runner=None) -> RungResult:
                       arts)
 
 
+def scope_fdb(sw, r: RungResult) -> RungResult:
+    """A read_fdb result cut to a shared switch's watched ports (geometry switch `ports`):
+    the rest of a site switch's table is not the rack's. Unscoped switch or a failed read:
+    `r` unchanged. detail gains switch_count (the whole table's size)."""
+    if not getattr(sw, "ports", ()) or r.verdict != "pass":
+        return r
+    keep = [e for e in r.detail.get("fdb") or []
+            if (fp := front_panel(sw, e.get("iface") or "")) and sw.watches(fp[0])]
+    ports = ", ".join(map(str, sw.ports))
+    d = dict(r.detail, fdb=keep, count=len(keep), switch_count=len(r.detail.get("fdb") or []),
+             headline=f"{len(keep)} FDB entries on ports {ports} "
+                      f"(of {len(r.detail.get('fdb') or [])} on the shared switch)")
+    return RungResult(r.verdict, d, r.artifacts)
+
+
 def read_ifstatus(host, nos, cred, *, runner=None) -> RungResult:
     """detail {"status": {iface: {oper, admin, speed}}, "count"}."""
     arts = {}

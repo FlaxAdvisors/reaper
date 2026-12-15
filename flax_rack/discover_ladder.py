@@ -74,7 +74,7 @@ from .discover import _port_macs, match, port_label
 from .geometry import VIA_HEAD
 from .kea_client import KeaError
 from .stages import cancelled, creds, effective, source
-from .switches import FdbEntry
+from .switches import FdbEntry, scope_fdb
 
 STAGE = "discover"
 DISCOVER_STEPS = (      # = flax_post.blades.DISCOVER_STEPS (parity-tested)
@@ -729,7 +729,7 @@ def _host_mac_seen(ctx, env, d, port, want, host_ip) -> RungResult:
         return ev("pass", f"{_colon(want)} seen at Discover start",
                   rows + [["seen on this port", "yes"]])
     R.ping(host_ip, runner=ctx.runner)          # let the switch learn it again
-    r = R.read_fdb(env.sw.mgmt_ip, env.sw.nos, env.cr.switch)
+    r = scope_fdb(env.sw, R.read_fdb(env.sw.mgmt_ip, env.sw.nos, env.cr.switch))
     if r.verdict != "pass":
         return ev("fail", f"FDB re-read failed: {r.detail.get('error')}", rows)
     macs = _port_macs([FdbEntry(**e) for e in r.detail["fdb"]], env.sw).get(port, [])
@@ -1236,7 +1236,7 @@ def _read_mgmt(ctx, env):
         return
     sw, cred = env.sw, env.cr.switch
     r = run_step(ctx, "_rack", "switch-fdb",
-                 lambda: _fdb_ev(R.read_fdb(sw.mgmt_ip, sw.nos, cred)))
+                 lambda: _fdb_ev(scope_fdb(sw, R.read_fdb(sw.mgmt_ip, sw.nos, cred))))
     if r.verdict != "pass":
         env.fdb_err = r.detail.get("error") or "fail"
         return

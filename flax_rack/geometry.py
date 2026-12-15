@@ -79,6 +79,12 @@ class Switch:
     # where the switch's own mgmt port lands on the site: {"switch": "turtle-gouda",
     # "port": "Gi1/0/18"} (switch = a name in /etc/flax/switches.json)
     site_port: dict | None = None
+    # a shared SITE switch used as this rack's switch (RRORD-1041 on turtle-gouda and
+    # rabbit-edam): rackpost looks only at these front-panel ports; () = the whole switch
+    ports: tuple[int, ...] = ()
+
+    def watches(self, port: int) -> bool:
+        return not self.ports or port in self.ports
 
     @property
     def endpoints(self) -> dict[str, int]:
@@ -195,6 +201,15 @@ def parse_site_port(sp, ctx: str) -> dict | None:
     return dict(sp)
 
 
+def parse_ports(v, ctx: str) -> tuple[int, ...]:
+    """A shared switch's watched front-panel ports: a list of positive ints (absent = all)."""
+    if v is None:
+        return ()
+    if not isinstance(v, list) or not all(type(p) is int and p > 0 for p in v):
+        raise GeometryError(f"{ctx}: bad ports {v!r} (want a list of front-panel port numbers)")
+    return tuple(sorted(set(v)))
+
+
 def parse_drives(v, ctx: str) -> tuple:
     """A head's driven enclosure(s): one pos or a list (a Lightning cubby holds two JBOFs)."""
     if v is None:
@@ -257,7 +272,9 @@ def parse_geometry(data: dict) -> Geometry:
             ou=int(_req(s, "ou", "switch")), model=_req(s, "model", "switch"),
             nos=_req(s, "nos", "switch"), mgmt_ip=s.get("mgmt_ip"),
             uplink_ports=[int(p) for p in s.get("uplink_ports", [])],
-            site_port=parse_site_port(s.get("site_port"), f"switch {s.get('id')}")))
+            site_port=parse_site_port(s.get("site_port"), f"switch {s.get('id')}"),
+            ports=parse_ports(s.get("ports"), f"switch {s.get('id')}")))
+    scoped = {s.id: s for s in switches if s.ports}
 
     devices = []
     seen = set()
@@ -277,6 +294,10 @@ def parse_geometry(data: dict) -> Geometry:
         endpoints = parse_endpoints(kind, x.get("endpoints"), pos)
         links = {k: parse_link(v) for k, v in x.get("links", {}).items()}
         for name, l in links.items():
+            s = scoped.get(l.switch)
+            if s is not None and not s.watches(l.port):
+                raise GeometryError(f"{pos} {name} {l.switch}:{l.port} is not in switch "
+                                    f"{l.switch} ports {list(s.ports)}")
             # two devices on one mgmt-switch port would match the same MACs and the
             # second reserve would silently move the first one's reservation.
             # ToR links are not matched in Plan 1, and the BOM seed repeats them

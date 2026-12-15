@@ -167,6 +167,9 @@ def tor_ports(g, s, raw: dict) -> list[dict]:
     lldp = _detail(raw.get(("_rack", f"lldp-{s.id}"))).get("lldp") or []
     by_if = {}
     for e in lldp:
+        fp = front_panel(s, e.get("local_iface") or "")
+        if fp and not s.watches(fp[0]):
+            continue                    # a shared site switch: not one of the rack's ports
         by_if.setdefault(e.get("local_iface"), []).append(
             " ".join(x for x in (e.get("remote_device"), e.get("remote_descr")
                                  or e.get("remote_port")) if x))

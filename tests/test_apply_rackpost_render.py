@@ -12,7 +12,7 @@ ROLES = f"{CODE}/roles"
 
 CTX = dict(inventory_hostname="bang-gouda", bang_lab_domain="lab.test", bang_domain="bangs.example.net",
            apply_flax_stack_https_port=443)
-LOCS = ('location ~ "^/[a-z]{2}[0-9]{3}[a-z]?/" {', "location /rackpost/ {")
+LOCS = ('location ~ "^/[a-z]{2}[0-9]{3,4}[a-z]?/" {', "location /rackpost/ {")
 
 
 def _render(role, name, ctx):

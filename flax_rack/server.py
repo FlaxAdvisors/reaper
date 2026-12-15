@@ -132,7 +132,7 @@ FIRMWARE_OLD_RUNGS = ()
 # v1 hand-written profile names (spec 5.4); a geometry `pop` or an override may add others
 PROFILES = ("f4-compute-tp", "f4-bc-head-tp", "f4-bc-jbod", "ovh-bare-tp")
 _PROFILE_RE = re.compile(r"[a-z0-9][a-z0-9._-]{0,63}")
-_PREFIX_RE = re.compile(r"[a-z]{2}[0-9]{3}[a-z]?")      # the nginx location regex
+_PREFIX_RE = re.compile(r"[a-z]{2}[0-9]{3,4}[a-z]?")    # the nginx location regex (rr101, rr1041)
 # a lab rack is named for itself (/howlin/): nginx lists those names exactly
 # (rackpost_lab_prefixes); never one of this server's own top-level paths
 _LAB_PREFIX_RE = re.compile(r"[a-z][a-z0-9]{1,15}")
