@@ -80,6 +80,9 @@ vlan 30
 vlan 31
    name post-grandcanyon
 !
+vlan 100
+   name iperf-100g
+!
 management api http-commands
    no shutdown
 !
@@ -245,12 +248,24 @@ interface Ethernet12/1
 interface Ethernet13/1
 !
 interface Ethernet14/1
+   description F4 Lightning head L (QTFCKQ9140ACD) 100G P0 - iperf vlan 100 (switch-local)
+   switchport access vlan 100
+   spanning-tree portfast
 !
 interface Ethernet15/1
+   description F4 Lightning head R (QTFCKQ91608CC) 100G P0 - iperf vlan 100 (switch-local)
+   switchport access vlan 100
+   spanning-tree portfast
 !
 interface Ethernet16/1
+   description F4 Lightning head 100G - iperf vlan 100 (switch-local)
+   switchport access vlan 100
+   spanning-tree portfast
 !
 interface Ethernet17/1
+   description F4 Lightning head 100G - iperf vlan 100 (switch-local)
+   switchport access vlan 100
+   spanning-tree portfast
 !
 interface Ethernet18/1
 !
