@@ -3,8 +3,8 @@
 # plus a Molex/AMP PCIe re-timer card (19-001030) cabled to an OCP Lightning JBOF.
 # Head node only: the re-timer has no PCIe function of its own and the Lightning's drives are not
 # part of this profile (operator 2026-12-14).
-# The BOM's dual-port 100G PCIe NIC is not fitted yet (operator 2026-12-14): add a '^2 Model:' rule
-# for it once a card is in and its macinv line is known.
+# PCIe NIC: one dual-port 100G Broadcom BCM957508-P2100G (macinv counts its 2 functions), fitted
+# 2026-12-15; rule as f4-bc-head-tp's, macinv line seen on RRORD-101 L05.
 # Authored 2026-12-14 from et6b1 (QTFCKQ91608CC) + et6b2 (QTFCKQ9140ACD) runs of 2026-12-11: Quanta
 # boards, TPO_P27F. Chassis Serial takes the Quanta (QTFC...) and the Wiwynn F4 form; never blank.
 # NVMe vs SATA: macinv gives PCIe drives "SubVendor: pci", SATA drives "Revision:"; capacity in GiB,
@@ -15,5 +15,6 @@
 '^2 Processor.*Intel.*Gold 6138.*2.00GHz'
 '^4 Memory Size: 32 GB, Speed: 2666'
 '^1 Model:.*MCX4411A-ACQN'
+'^2 Model:.*BCM957508-P2100G'
 '^1 Model: "[^"]*", SubVendor: pci .*Capacity: 23[2-9] GB'
 '^1 Model: "[^"]*", Revision: .*Capacity: 23[2-9] GB'
