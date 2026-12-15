@@ -204,8 +204,7 @@ class Registry:
             found.append((d, g))
         bad: set[Path] = set()
         keys = (("prefix", lambda g: g.url_prefix),
-                ("order", lambda g: g.order + (f"/{g.rack}" if g.rack else "")),
-                ("vid", lambda g: str(g.vid)))
+                ("order", lambda g: g.order + (f"/{g.rack}" if g.rack else "")))
         for label, keyf in keys:
             by: dict[str, list[Path]] = {}
             for d, g in found:
@@ -215,6 +214,18 @@ class Registry:
                     conflicts.append({"key": f"{label} {k}", "dirs": [str(x) for x in ds],
                                       "error": "claimed by more than one dir; none served"})
                     bad.update(ds)
+        # orders may share a vid when their address plans do not overlap (RRORD-101 and
+        # RRORD-1041 on vid 32, 2026-12-15): flax-control refuses an IP or MAC held under
+        # another order's source anyway; a planned overlap is refused here, before Discover
+        held: dict[tuple[int, str], Path] = {}
+        for d, g in found:
+            for a in plan_addresses(g):
+                other = held.setdefault((g.vid, a.ip), d)
+                if other != d:
+                    conflicts.append({"key": f"vid {g.vid}", "dirs": [str(other), str(d)],
+                                      "error": f"{a.ip} planned by more than one dir; none served"})
+                    bad.update((other, d))
+                    break
         ok = [(d, g) for d, g in found if d not in bad]
         return Scan({g.url_prefix: d for d, g in ok}, conflicts, {d: g for d, g in ok},
                     {d: mtimes[d] for d, _ in ok})

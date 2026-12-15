@@ -505,10 +505,26 @@ def test_bad_content_length_is_400(srv):
 
 def test_shared_vid_is_conflict(tmp_path):
     _order_dir(tmp_path, "A")
-    _order_dir(tmp_path, "B", rack="b", prefix="rr101b-")         # same vid 32
+    _order_dir(tmp_path, "B", rack="b", prefix="rr101b-")         # same vid 32, same plan
     sc = Registry(tmp_path).scan()
     assert sc.racks == {}
-    assert any(c["key"] == "vid 32" for c in sc.conflicts)
+    c = [c for c in sc.conflicts if c["key"] == "vid 32"]
+    assert c and "172.32." in c[0]["error"]
+
+
+def test_shared_vid_with_disjoint_addresses_is_served(tmp_path):
+    # RRORD-101 (closed, OU 37/5/1) and RRORD-1041 (OU 12/7) share vid 32 on 2026-12-15;
+    # flax-control already refuses an IP or MAC held under another order's source
+    _order_dir(tmp_path, "A")
+    geo = json.loads(Path(FIX).read_text())
+    geo.update(order="RRORD-1041", devices=[
+        {"pos": "L12", "ou": 12, "h": 2, "col": "L", "kind": "compute-tp", "part": "",
+         "links": {"mezz0": "C:20"}}])
+    geo["network"]["prefix"] = "rr1041-"
+    d = tmp_path / "B"; d.mkdir()
+    (d / "geometry.json").write_text(json.dumps(geo)); (d / ".rackpost").touch()
+    sc = Registry(tmp_path).scan()
+    assert sorted(sc.racks) == ["rr101", "rr1041"] and sc.conflicts == []
 
 
 class SiteFactory(Factory):
