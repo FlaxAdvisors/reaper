@@ -296,6 +296,15 @@ class OrderDB:
             "artifacts": json.loads(r["artifacts"]) if r["artifacts"] else {},
             "started_at": r["started_at"], "finished_at": r["finished_at"]} for r in rows}
 
+    def inventory_fallback(self, rung) -> dict[str, dict]:
+        """imported_runs(rung) minus every pos that has a LIVE run of `rung` newer than its
+        imported one, in ANY pass: a Start fresh hides the live run from latest_runs but a
+        2025 import must never stand in for hardware qualified since (blank beats stale)."""
+        live = {r["pos"]: r["m"] for r in self._all(
+            f"SELECT pos, MAX(id) AS m FROM run WHERE rung=? AND {_LIVE} GROUP BY pos", (rung,))}
+        return {pos: run for pos, run in self.imported_runs(rung).items()
+                if live.get(pos, 0) < run["id"]}
+
     def mark_interrupted(self) -> int:
         # an interrupted run keeps its row; a new start_run appends a fresh one
         return self._exec(

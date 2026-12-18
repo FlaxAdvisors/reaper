@@ -133,8 +133,15 @@ def plan_seed(g: Geometry, inv_dir: Path, run_macinv, db=None) -> SeedPlan:
         if pos in placed:
             plan.skips.append((name, "already placed"))
             continue
-        text = run_macinv(post)
+        try:
+            text = run_macinv(post)
+        except RuntimeError as e:
+            plan.skips.append((name, f"macinv failed: {e}"))
+            continue
         m = parse_macinv(text)
+        if not m["serial"]:                 # never place a blank serial
+            plan.skips.append((name, "no serial in macinv"))
+            continue
         if m["serial"] and m["serial"] in placed_serials:
             plan.skips.append((name, f"serial {m['serial']} already placed at "
                                      f"{placed_serials[m['serial']]}"))
@@ -148,8 +155,7 @@ def plan_seed(g: Geometry, inv_dir: Path, run_macinv, db=None) -> SeedPlan:
             "who": f"inventory-{when[:7]}", "collected_at": when,
             "macinv_text": text, "post_dir": str(post),
             "deviation": deviation(g.device(pos), {"family": m["family"]})})
-        if m["serial"]:
-            placed_serials[m["serial"]] = pos
+        placed_serials[m["serial"]] = pos
     return plan
 
 
@@ -191,5 +197,7 @@ def run_macinv(macinv: str):
     def run(post_dir) -> str:
         r = subprocess.run([macinv, "-v", "-d", str(post_dir)], capture_output=True, text=True,
                            timeout=120)
+        if r.returncode:
+            raise RuntimeError((r.stderr or r.stdout or f"exit {r.returncode}").strip()[:200])
         return (r.stdout or "") + (r.stderr or "")
     return run

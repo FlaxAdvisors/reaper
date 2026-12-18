@@ -537,7 +537,7 @@ def rack_state(r: Rack) -> dict:
                 runs.setdefault(new, run)
     dbdev = {x["pos"]: x for x in db.devices()}
     # a lab rack's offline inventory (seed-inventory): the drawer's parts while it is dark
-    imported = db.imported_runs(report.INVENTORY_RUNG) if g.lab else {}
+    imported = db.inventory_fallback(report.INVENTORY_RUNG) if g.lab else {}
     addrs: dict[str, dict] = {}
     names: dict[str, dict] = {}
     for a in plan_addresses(g):
@@ -569,7 +569,9 @@ def rack_state(r: Rack) -> dict:
         _view_hooks(r.dir, d.pos, runs)
         pl = placements.get(d.pos) or {}
         # placed, never seen live (no run, BMC never answered): grey, not a fault
-        unpowered = bool(pl) and not runs and not (x.get("bmc_live") or {}).get("reachable")
+        # (seed-inventory placements only: a hand-placed slot keeps its ordinary look)
+        unpowered = str(pl.get("who") or "").startswith("inventory-") and not runs \
+            and not (x.get("bmc_live") or {}).get("reachable")
         # a placed slot's serial / MACs: the live value when there is one, else the
         # placement's (Place, or seed-inventory while the rack is dark)
         dark = pl

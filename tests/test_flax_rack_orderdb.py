@@ -123,3 +123,12 @@ def test_imported_survives_start_fresh(db):
 def test_imported_runs_latest_per_pos(db):
     _imp(db, at="2025-08-01T00:00:00+00:00"); second = _imp(db, at="2025-08-13T00:00:00+00:00")
     assert db.imported_runs("inventory")["L37"]["id"] == second and db.imported_runs("serial") == {}
+
+
+def test_inventory_fallback_yields_to_any_live_run(db):
+    _imp(db)
+    assert "L37" in db.inventory_fallback("inventory")        # nothing live: the imported parts
+    live = db.start_run("L37", "qualify", "inventory"); db.finish_run(live, RungResult("pass", {}))
+    db.start_pass("t", "fresh")                                 # the live run is now an old pass
+    assert db.inventory_fallback("inventory") == {}            # ... and still outranks 2025
+    assert "L37" in db.imported_runs("inventory")              # the stored fact is kept

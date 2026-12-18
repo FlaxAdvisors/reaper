@@ -161,7 +161,7 @@ def latest_components(order_dir, db, lr=None, *, with_imported: bool = True) -> 
     False (the archive: it records what this pass judged, not 2025 facts)."""
     lr = db.latest_runs() if lr is None else lr
     live = {k[0] for k in lr if k[1] == INVENTORY_RUNG}
-    imported = db.imported_runs(INVENTORY_RUNG) if with_imported else {}
+    imported = db.inventory_fallback(INVENTORY_RUNG) if with_imported else {}
     out = []
     for pos in sorted(live | set(imported)):
         if pos not in live:

@@ -204,3 +204,30 @@ def test_lab_state_unpowered_and_imported(tmp_path):
     assert other["imported_inventory"] is None and other["role"] == "compute"
     r.db.set_bmc_live("L22", True, "on", "2026-12-19T00:00:00+00:00")   # powered up later
     assert {x["pos"]: x for x in rack_state(r)["devices"]}["L22"]["unpowered"] is False
+
+
+def test_blank_serial_or_failed_macinv_is_skipped(rack):
+    d, g, db = rack
+    MACINV["0c42a1000001"] = "latest inventory in x is from 2025-08-13T18:47:22Z (1 days ago)\n"
+    nodes = {"c2g-ou24l-compute": ("0c42a1000001", _lldp("Ethernet11/2"))}
+    plan = si.plan_seed(g, _tree(d, nodes, summary=""), _fake_macinv)
+    assert plan.places == [] and plan.skips == [("c2g-ou24l-compute", "no serial in macinv")]
+
+
+def test_run_macinv_failure_is_an_error(tmp_path):
+    bad = tmp_path / "macinv"; bad.write_text("#!/bin/sh\necho 'no inventory in x' >&2\nexit 1\n")
+    bad.chmod(0o755)
+    with pytest.raises(RuntimeError, match="no inventory"):
+        si.run_macinv(str(bad))(tmp_path)
+
+
+def test_hand_placed_slot_is_not_unpowered(tmp_path):
+    from flax_rack.server import Rack, rack_state
+    from flax_rack.geometry import load_geometry
+    order = tmp_path / "c2g"; order.mkdir()
+    (order / "geometry.json").write_text(json.dumps(_c2g()[0]))
+    r = Rack(order, load_geometry(order / "geometry.json"), pxe_dir=str(tmp_path / "pxe"))
+    r.db.place("L22", serial="S1", product="Tioga Pass Single Side", family="tiogapass",
+               switch="C", port=11, lane=1, host_mac="98039b7ecaf8", bmc_mac=None, who="ops")
+    d = {x["pos"]: x for x in rack_state(r)["devices"]}["L22"]
+    assert d["unpowered"] is False and d["serial"] == "S1"
