@@ -94,3 +94,38 @@ def test_howlin_seed_parses_and_addresses():
     g = parse_geometry(s)
     plan_addresses(g)          # no collision across the 28 devices
     assert g.lab and g.url_prefix == "howlin"
+
+
+# ---------------------------------------------------------------- c2g (lab rack)
+def _c2g():
+    return import_bom(_xlsx("c2g"), order="C2G", customer="LAB", site="lavergne", vid=32,
+                      prefix="c2g-")
+
+
+def test_c2g_seed():
+    g, notes = _c2g()
+    d = {x["pos"]: x for x in g["devices"]}
+    k = Counter(x["kind"] for x in g["devices"])
+    assert g["lab"] is True and g["integration_tests"] is False
+    assert g["network"] == {"vid": 32, "cidr": "172.32.0.0/16", "prefix": "c2g-"}
+    assert [s["id"] for s in g["switches"]] == ["C"] and g["switches"][0]["mgmt_ip"] == "192.168.88.35"
+    assert g["switches"][0]["nos"] == "eos"
+    assert k == {"compute-tp": 21, "lightning-head": 4, "bc-head": 4, "lightning": 2, "bc-monolake": 4}
+    assert {"BC01A", "BC01B", "BC05A", "BC05B"} <= set(d)
+    assert (d["BC01A"]["ou"], d["BC01A"]["h"], d["BC01A"]["col"]) == (1, 4, 1)
+    assert (d["BC05B"]["ou"], d["BC05B"]["h"], d["BC05B"]["col"]) == (5, 4, 3)
+    assert (d["L37"]["ou"], d["L37"]["h"], d["L37"]["col"]) == (37, 2, "L")
+    assert d["L37"]["role"] == "ingress" and d["C35"]["role"] == "control"
+    assert d["R33"]["role"] == "control2" and d["C22"]["role"] == "compute"
+    assert d["L20"]["kind"] == "lightning-head" and d["L20"]["drives"] == "J18"
+    assert d["R20"]["drives"] == "J18" and d["C14"]["drives"] == "J16" and d["C20"]["drives"] == "J16"
+    assert (d["J18"]["ou"], d["J18"]["h"]) == (18, 2)
+    assert d["L12"]["kind"] == "bc-head" and not d["L12"].get("drives") and d["R14"]["kind"] == "bc-head"
+    assert any("storage server" in n for n in notes) and any("no HBAs" in n for n in notes)
+
+
+def test_c2g_seed_parses():
+    g, _ = _c2g()
+    geo = parse_geometry(g)
+    assert geo.lab and geo.device("L37").role == "ingress" and geo.device("BC01A").role is None
+    assert geo.device("BC01A").endpoints["hosts"] == 1 and geo.device("BC01A").endpoints["bmc"] == 1

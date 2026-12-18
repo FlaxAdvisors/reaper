@@ -63,6 +63,9 @@ def import_bom(xlsx_path, *, order, customer, site, vid, prefix):
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")  # pivot-cache UserWarning
         wb = openpyxl.load_workbook(str(xlsx_path), data_only=True)
+    if C2G_SHEET in wb.sheetnames:
+        return _import_c2g(wb[C2G_SHEET], order=order, customer=customer, site=site,
+                           vid=vid, prefix=prefix)
     if HOWLIN_SHEET in wb.sheetnames:
         return _import_lab(wb[HOWLIN_SHEET], order=order, customer=customer, site=site,
                            vid=vid, prefix=prefix)
@@ -249,5 +252,66 @@ def _import_lab(ws, *, order, customer, site, vid, prefix):
         "integration_tests": False,
         "network": {"vid": vid, "cidr": f"172.{vid}.0.0/16", "prefix": prefix},
         "iperf_server": None, "switches": [dict(LAB_SWITCH)], "devices": devices,
+    }
+    return geometry, notes
+
+
+# ---------------------------------------------------------------- lab racks (c2g)
+# The C2G elevation ("C2G rack elevation", BOM v1 2025-02-07): titles on the row of a
+# device's TOP OU, its bottom OU in the title. As collected (2025-08) the Bryce Canyons
+# ran as storage servers (a Mono Lake sled per half) and the BC heads had no HBAs, so
+# no SAS link is claimed. As built, ONE Arista (rabbit-c2g) carries hosts and BMCs.
+C2G_SHEET = "C2G rack elevation"
+C2G_SWITCH = {"id": "C", "role": "mgmt", "ou": 39, "model": "arista", "nos": "eos",
+              "mgmt_ip": "192.168.88.35", "uplink_ports": []}
+_C2G_TP = re.compile(r"^(Compute|Control2?|Ingress) Tioga Pass ([LCR])(\d\d)$")
+_C2G_HEADS = [(re.compile(r"^Lightning Tioga Pass ([LCR])(\d\d)$"), "lightning-head"),
+              (re.compile(r"^BC Tioga Pass ([LCR])(\d\d)$"), "bc-head")]
+_C2G_JBOF = re.compile(r"^Lightning JBOF (\d\d) \(connected to ([LCR]\d\d) and ([LCR]\d\d)\)$")
+_C2G_BC = re.compile(r"^Bryce Canyon JBOD (\d\d) \(SAS connected to .*\)$")
+
+
+def _import_c2g(ws, *, order, customer, site, vid, prefix):
+    devices, notes, drives = [], [], {}
+    for r in range(1, ws.max_row + 1):
+        top = _txt(ws.cell(r, 1).value)
+        if not top.isdigit():
+            continue
+        top = int(top)
+        for c in range(2, 26):
+            t = _txt(ws.cell(r, c).value)
+            if m := _C2G_TP.match(t):
+                role, col, b = m.group(1).lower(), m.group(2), int(m.group(3))
+                devices.append({"pos": f"{col}{m.group(3)}", "ou": b, "h": top - b + 1,
+                                "col": col, "kind": "compute-tp", "part": "", "role": role})
+            elif m := _C2G_JBOF.match(t):
+                b = int(m.group(1))
+                devices.append({"pos": f"J{m.group(1)}", "ou": b, "h": top - b + 1, "col": None,
+                                "kind": "lightning", "part": ""})
+                drives[m.group(2)] = drives[m.group(3)] = f"J{m.group(1)}"
+            elif m := _C2G_BC.match(t):
+                b = int(m.group(1))
+                for side, col in (("A", 1), ("B", 3)):
+                    devices.append({"pos": f"BC{m.group(1)}{side}", "ou": b, "h": top - b + 1,
+                                    "col": col, "kind": "bc-monolake", "part": ""})
+                notes.append(f"BC{m.group(1)}: modelled as a storage server (two Mono Lake "
+                             "sleds); BOM intent was a JBOD")
+            else:
+                for rx, kind in _C2G_HEADS:
+                    if m := rx.match(t):
+                        col, b = m.group(1), int(m.group(2))
+                        devices.append({"pos": f"{col}{m.group(2)}", "ou": b, "h": top - b + 1,
+                                        "col": col, "kind": kind, "part": ""})
+    if any(d["kind"] == "bc-head" for d in devices):
+        notes.append("BC heads have no HBAs: no SAS link to the Bryce Canyons is claimed")
+    for d in devices:
+        if d["pos"] in drives and d["kind"] == "lightning-head":
+            d["drives"] = drives[d["pos"]]
+    devices.sort(key=lambda d: (-d["ou"], str(d["col"] or "")))
+    geometry = {
+        "order": order, "rack": "", "customer": customer, "site": site, "lab": True,
+        "integration_tests": False,
+        "network": {"vid": vid, "cidr": f"172.{vid}.0.0/16", "prefix": prefix},
+        "iperf_server": None, "switches": [dict(C2G_SWITCH)], "devices": devices,
     }
     return geometry, notes

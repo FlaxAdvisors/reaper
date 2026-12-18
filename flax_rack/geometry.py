@@ -19,6 +19,9 @@ KIND_ENDPOINTS = {"compute-tp": {"bmc": 1, "hosts": 1},
                   "grandcanyon": {"ioms": 2},
                   "bigbasin": {"bmc": 1},
                   "lightning": {"bmc": 1},
+                  # a Bryce Canyon run as a storage server: one Mono Lake sled per half
+                  # (c2g, 2025-08), each a host with its own BMC
+                  "bc-monolake": {"bmc": 1, "hosts": 1},
                   "yv2": {"bmc": 1, "hosts": 4},
                   "yv3": {"bmc": 1, "hosts": 9}}       # sled model: a later plan
 _EP_KEYS = ("hosts", "bmc", "ioms")
@@ -107,6 +110,7 @@ class Device:
     expect: dict = field(default_factory=dict)   # an enclosure: {"gpu": 8} / {"nvme": 4} / {"disks": 4}
     placed: dict | None = None      # lab racks: the operator's placement (with_placements)
     integration: bool = True        # the rack's integration_tests (rack-wide rungs: iperf mesh)
+    role: str | None = None         # the BOM's role label for the slot (c2g: compute/control/ingress)
 
 
 @dataclass
@@ -313,7 +317,8 @@ def parse_geometry(data: dict) -> Geometry:
             kind=kind, part=_req(x, "part", pos), links=links, pop=x.get("pop"),
             endpoints=endpoints,
             sides=parse_sides(kind, x.get("sides"), endpoints["ioms"], pos),
-            drives=parse_drives(x.get("drives"), pos), expect=parse_expect(x.get("expect"), pos)))
+            drives=parse_drives(x.get("drives"), pos), expect=parse_expect(x.get("expect"), pos),
+            role=x.get("role") or None))
     kinds = {d.pos: d.kind for d in devices}
     lab = data.get("lab", False)
     integ = data.get("integration_tests", not lab)
@@ -348,7 +353,7 @@ def parse_geometry(data: dict) -> Geometry:
 KIND_FAMILIES = {"compute-tp": {"tiogapass"}, "bc-head-tp": {"tiogapass"},
                  "compute-leopard": {"leopard"}, "bb-head": {"tiogapass", "leopard"},
                  "lightning-head": {"tiogapass", "leopard"}, "bc-head": {"tiogapass", "leopard"},
-                 "gc-head": {"tiogapass", "leopard"}}
+                 "gc-head": {"tiogapass", "leopard"}, "bc-monolake": {"monolake"}}
 
 
 def deviation(d: Device, placed: dict | None) -> str | None:
