@@ -157,6 +157,7 @@ MATCHERS: dict[str, Matcher] = {
     "lightning-head": match_host_bmc,
     "bc-head": match_host_bmc,
     "gc-head": match_host_bmc,
+    "bc-monolake": match_host_bmc,     # a storage-server BC sled: a host + its BMC (c2g)
     "grandcanyon": match_ioms,
     "bigbasin": match_none,
     "lightning": match_none,

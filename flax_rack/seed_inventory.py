@@ -166,7 +166,8 @@ def apply_seed(db, order_dir: Path, plan: SeedPlan) -> dict:
         db.place(p["pos"], serial=p["serial"], product=p["product"], family=p["family"],
                  switch=p["switch"], port=p["port"], lane=p["lane"], host_mac=p["host_mac"],
                  bmc_mac=p["bmc_mac"], who=p["who"])
-        rel = Path("artifacts") / p["pos"] / p["who"] / f"{INVENTORY_ART}.txt"
+        # artifacts/<pos>/<run>/<stage>/<name>.txt: the only shape the server serves
+        rel = Path("artifacts") / p["pos"] / p["who"] / INVENTORY_RUNG / f"{INVENTORY_ART}.txt"
         (order_dir / rel).parent.mkdir(parents=True, exist_ok=True)
         (order_dir / rel).write_text(p["macinv_text"])
         db.add_imported_run(p["pos"], stage="qualify", rung=INVENTORY_RUNG,

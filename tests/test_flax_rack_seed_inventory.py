@@ -175,3 +175,32 @@ def test_cli_dry_run_writes_nothing(tmp_path):
     assert r.returncode == 0, r.stderr
     assert "placed" in r.stdout and "dry run" in r.stdout
     assert not (order / "order.db").exists() and not (order / "artifacts").exists()
+
+
+# ---- rack state: unpowered tiles, imported inventory, BOM roles ----
+def test_lab_state_unpowered_and_imported(tmp_path):
+    from flax_rack.server import Rack, rack_state
+    order = tmp_path / "c2g"; order.mkdir()
+    (order / "geometry.json").write_text(json.dumps(_c2g()[0]))
+    from flax_rack.geometry import load_geometry
+    r = Rack(order, load_geometry(order / "geometry.json"), pxe_dir=str(tmp_path / "pxe"))
+    si.apply_seed(r.db, order, si.plan_seed(r.g, _tree(order, BASE), _fake_macinv, db=r.db))
+    st = rack_state(r)
+    dv = {x["pos"]: x for x in st["devices"]}
+    d = dv["L22"]
+    assert d["unpowered"] is True and d["absent"] is False and d["role"] == "compute"
+    assert d["imported_inventory"]["at"] == "2025-08-13T18:47:22+00:00"
+    assert d["imported_inventory"]["artifacts"]["macinv-v"].startswith("artifacts/L22/")
+    from flax_rack.server import App                    # the drawer's INV must actually load
+    served = App.artifact_file(None, r, d["imported_inventory"]["artifacts"]["macinv-v"])
+    assert served is not None and "HMA84GR7CJR4N-VK" in served.read_text()
+    assert "inventory" not in (d.get("runs") or {})
+    # a dark tile still names its hardware: serial + MACs from the placement
+    assert d["serial"] == "WTH490625AM1A"
+    assert d["host_mac"].replace(":", "").replace(".", "").lower() == "98039b7ecaf8"
+    assert d["bmc_mac"].replace(":", "").replace(".", "").lower() == "98039b7ecafa"
+    other = dv["C22"]                                   # a BOM slot nothing was placed in
+    assert other["absent"] is True and other["unpowered"] is False
+    assert other["imported_inventory"] is None and other["role"] == "compute"
+    r.db.set_bmc_live("L22", True, "on", "2026-12-19T00:00:00+00:00")   # powered up later
+    assert {x["pos"]: x for x in rack_state(r)["devices"]}["L22"]["unpowered"] is False

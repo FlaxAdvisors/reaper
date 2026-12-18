@@ -237,6 +237,8 @@ textarea.confirm-in{font:inherit;font-size:.8rem;resize:vertical}
 
 /* lab racks: absent BOM slots, the Unplaced box, the drawer's placement line */
 .tile.absent{opacity:.45;border-style:dashed}
+.tile.unpowered{opacity:.75}
+.lk.unp{color:var(--muted);white-space:nowrap}
 .alert-box.unplaced{border-color:var(--accent)}
 .up-row{display:flex;flex-wrap:wrap;gap:.4rem;align-items:center;margin:.2rem 0}
 .d-place{display:flex;flex-wrap:wrap;gap:.4rem;align-items:center;margin:.3rem 0 .5rem}

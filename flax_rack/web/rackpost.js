@@ -64,7 +64,7 @@ const emptyLabel = (c, ou) => (COLTAG[c] ? COLTAG[c] + pad(ou) : `col${c} · ${p
 const RGB = { discover: '163,113,247', firmware: '88,166,255', qualify: '210,153,34',
               deploy: '57,197,207', done: '63,185,80', fault: '248,81,73', grey: '110,118,129',
               unmeasured: '110,118,129' };
-const KIND = { 'bc-head-tp': 'BC head' };
+const KIND = { 'bc-head-tp': 'BC head', 'bc-monolake': 'Mono Lake' };
 const SWKIND = { mgmt: 'mgmt 1G', tor: 'TOR' };
 // a wedge BMC's own Discover rows (the rest of the switch ladder is the SONiC half)
 const BMC_STEPS = ['switchportlink', 'bmc-mac-seen', 'bmc-reserved', 'bmc-leased', 'bmc-pinged', 'serial', 'bmc-ready'];
@@ -207,7 +207,7 @@ function buildLayout(s) {
       r.cells = cols.map((c) => {
         const d = r.byCol[c];
         if (!d) return { key: 'e' + c + '-' + pad(r.ou), empty: true, label: emptyLabel(c, r.ou) };
-        return { key: d.pos, dev: d, label: `${d.pos}${d.links.mezz0 ? ' · ' + d.links.mezz0 : ''}`, kindLabel: KIND[d.kind] };
+        return { key: d.pos, dev: d, label: `${d.pos}${d.links.mezz0 ? ' · ' + d.links.mezz0 : ''}`, kindLabel: [KIND[d.kind], d.role].filter(Boolean).join(' · ') || undefined };
       });
     }
   }
@@ -567,6 +567,8 @@ function App() {
     phaseState(d, p) {
       // a lab rack's absent BOM slot: nothing placed, nothing judged (grey, never green)
       if (d?.absent || d?.dev?.absent) return 'grey';
+      // ... and a placed one never seen live (seed-inventory, rack dark): grey, not waiting
+      if (d?.unpowered || d?.dev?.unpowered) return 'grey';
       const v = this.stepEntries(d, p).map((x) => x.state);
       // nothing to do for this endpoint (a BC IOM's Qualify/Deploy/Done, a switch's): complete,
       // whatever the phase before it says (operator 2026-10-30: never looks like waiting)
@@ -942,7 +944,7 @@ function App() {
               ...(this.s.iom_slots || []).map((k) => ({ pos: k, kind: 'iom' }))];
     },
     placeNote(u, d) {
-      const fam = { 'compute-tp': ['tiogapass'], 'compute-leopard': ['leopard'] }[d.kind];
+      const fam = { 'compute-tp': ['tiogapass'], 'compute-leopard': ['leopard'], 'bc-monolake': ['monolake'] }[d.kind];
       return fam && u.family && !fam.includes(u.family) ? ` (≠ ${u.family})` : '';
     },
     async placeCall(path, body, ok) {
@@ -965,6 +967,7 @@ function App() {
       if (c.empty) return 'empty';
       const cl = [];
       if (c.dev?.absent) cl.push('absent');
+      if (c.dev?.unpowered) cl.push('unpowered');
       if (this.sel === this.cellObj(c).pos) cl.push('active');
       if (this.q) cl.push(this.matches(c.dev) ? 'match' : 'faded');
       else if (this.filter && !this.inFilter(c.dev, this.filter)) cl.push('faded');
@@ -1282,13 +1285,19 @@ function App() {
       const base = 'run Done: per node SDR/SEL (non-benign SEL = fault) + installed-OS captures, clear the hostname iPXE file and the Redfish boot override (never a power action), list components from the Qualify inventory, then write the customer CSVs';
       return this.csvAt ? `${base} · CSVs written ${this.csvAt}` : base;
     },
+    // a lab rack's offline inventory (seed-inventory) when no live Qualify inventory ran
+    invArts(d) {
+      const live = ((d && (d.runs || {}).inventory) || {}).artifacts || {};
+      return Object.keys(live).length ? live : ((d && d.imported_inventory) || {}).artifacts || {};
+    },
+    invDate(d) { return (d && !(d.runs || {}).inventory && d.imported_inventory) ? (d.imported_inventory.at || '').slice(0, 10) : ''; },
     openInv(d) {
-      const a = ((d && (d.runs || {}).inventory) || {}).artifacts || {};
+      const a = this.invArts(d);
       const n = a['macinv-v'] ? 'macinv-v' : 'macinv';
       if (a[n]) this.openArt({ name: n, url: a[n] });
     },
     invUrl(d) {
-      const a = ((d && (d.runs || {}).inventory) || {}).artifacts || {};
+      const a = this.invArts(d);
       return a['macinv-v'] || a.macinv || null;
     },
 

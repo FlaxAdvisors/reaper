@@ -536,6 +536,8 @@ def rack_state(r: Rack) -> dict:
                 run = runs.pop(old)
                 runs.setdefault(new, run)
     dbdev = {x["pos"]: x for x in db.devices()}
+    # a lab rack's offline inventory (seed-inventory): the drawer's parts while it is dark
+    imported = db.imported_runs(report.INVENTORY_RUNG) if g.lab else {}
     addrs: dict[str, dict] = {}
     names: dict[str, dict] = {}
     for a in plan_addresses(g):
@@ -565,9 +567,21 @@ def rack_state(r: Rack) -> dict:
         profiles.update(p for p in (default, ovr) if p)
         runs = by_pos.get(d.pos, {})
         _view_hooks(r.dir, d.pos, runs)
+        pl = placements.get(d.pos) or {}
+        # placed, never seen live (no run, BMC never answered): grey, not a fault
+        unpowered = bool(pl) and not runs and not (x.get("bmc_live") or {}).get("reachable")
+        # a placed slot's serial / MACs: the live value when there is one, else the
+        # placement's (Place, or seed-inventory while the rack is dark)
+        dark = pl
         devices.append({
             "pos": d.pos, "ou": d.ou, "h": d.h, "col": d.col, "kind": d.kind, "part": d.part,
             "absent": d.pos in gone, "drives": list(d.drives), "expect": d.expect,
+            "role": d.role,
+            "imported_inventory": ({"at": imported[d.pos]["started_at"],
+                                    "artifacts": _trim(imported[d.pos])["artifacts"]}
+                                   if d.pos in imported else None),
+            # placed, never seen live (no run, BMC never answered): grey, not a fault
+            "unpowered": unpowered,
             "placement": _placement_view(g, placements.get(d.pos)),
             # a lab-rack enclosure: what its head's Qualify enclosure-check saw
             "via_head": _via_head(g, d, by_pos),
@@ -581,10 +595,11 @@ def rack_state(r: Rack) -> dict:
                                          last.get(f"{d.pos}.iom{n}", {}),
                                          d.sides.get(f"iom{n}"))
                      for n in range(1, d.endpoints.get("ioms", 0) + 1)},
-            "serial": (devview.identity(runs) or {}).get("serial"),
+            "serial": (devview.identity(runs) or {}).get("serial") or dark.get("serial"),
             "identity": devview.identity(runs), "fw": devview.firmware(runs),
             "pop": ovr or default, "pop_default": default, "pop_overridden": bool(ovr),
-            "host_mac": _fmt_mac(x.get("host_mac")), "bmc_mac": _fmt_mac(x.get("bmc_mac")),
+            "host_mac": _fmt_mac(x.get("host_mac") or dark.get("host_mac")),
+            "bmc_mac": _fmt_mac(x.get("bmc_mac") or dark.get("bmc_mac")),
             "iom_macs": [_fmt_mac(m) for m in x.get("iom_macs") or []],
             "addrs": addrs.get(d.pos, {}), "names": names.get(d.pos, {}),
             "bmc_live": x.get("bmc_live") or {"reachable": None, "power": None, "at": None},
