@@ -265,6 +265,10 @@ flax_role_triage_vid_by_family:
   # swp44 on vid 24 == 172.24.0.144, the address the BMC already answers
   # on. Declares the placement that already holds; not a move.
   capri: 16
+  # milan (MiTAC Milan 2P, 2026-12-18): split like capri -- BMC LOM on the turtle
+  # (swp33), mezz host NIC on rabbit-lorax et8b1. Keeps the vids it already sits
+  # on: host 17 here, BMC 25 below (operator 2026-12-18).
+  milan: 17
 flax_role_post_vid_by_family:
   leopard: 24
   tiogapass: 25
@@ -275,6 +279,7 @@ flax_role_post_vid_by_family:
   lightning: 30
   grandcanyon: 31
   capri: 25          # Capris ride the TiogaPass vid (operator 2026-11-19)
+  milan: 25          # Milan BMC stays where it landed (operator 2026-12-18)
 
 # ---- flax image tags: braintree tracks latest ----
 # The dev site runs the newest build on every flax service (no held-back pins).

@@ -10,5 +10,11 @@
     "label": "mitac-tp-swp38",
     "bmc_mac": "0022.4dda.ebb0",
     "host_mac": "0c42.a134.9860"
+  },
+  {
+    "family": "milan",
+    "label": "milan-8b1",
+    "bmc_mac": "4c38.d517.29f4",
+    "host_mac": "7cfe.90cb.7422"
   }
 ]

@@ -1,0 +1,2 @@
+# milan product names (MiTAC Milan 2P, FRU maker "MSL"; the BMC IPMI ID prints Tyan). One regex per line.
+^Milan
