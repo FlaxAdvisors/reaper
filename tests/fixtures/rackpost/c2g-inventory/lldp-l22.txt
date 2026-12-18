@@ -1,0 +1,42 @@
+-------------------------------------------------------------------------------
+LLDP neighbors:
+-------------------------------------------------------------------------------
+Interface:    eth0, via: LLDP, RID: 1, Time: 0 day, 00:00:09
+  Chassis:     
+    ChassisID:    mac 00:90:fb:65:ce:84
+    SysName:      rabbit-c2g
+    SysDescr:     Arista Networks EOS version 4.27.0F running on a Facebook WEDGE100S12V
+    MgmtIP:       192.168.88.12
+    MgmtIface:    999001
+    Capability:   Bridge, on
+    Capability:   Router, off
+  Port:        
+    PortID:       ifname Ethernet11/1
+    TTL:          120
+-------------------------------------------------------------------------------
+Interface:    lan0, via: LLDP, RID: 1, Time: 0 day, 00:02:39
+  Chassis:     
+    ChassisID:    mac 00:90:fb:65:ce:84
+    SysName:      rabbit-c2g
+    SysDescr:     Arista Networks EOS version 4.27.0F running on a Facebook WEDGE100S12V
+    MgmtIP:       192.168.88.12
+    MgmtIface:    999001
+    Capability:   Bridge, on
+    Capability:   Router, off
+  Port:        
+    PortID:       ifname Ethernet12/1
+    TTL:          120
+-------------------------------------------------------------------------------
+Interface:    pxedev, via: LLDP, RID: 1, Time: 0 day, 00:02:37
+  Chassis:     
+    ChassisID:    mac 00:90:fb:65:ce:84
+    SysName:      rabbit-c2g
+    SysDescr:     Arista Networks EOS version 4.27.0F running on a Facebook WEDGE100S12V
+    MgmtIP:       192.168.88.12
+    MgmtIface:    999001
+    Capability:   Bridge, on
+    Capability:   Router, off
+  Port:        
+    PortID:       ifname Ethernet7/2
+    TTL:          120
+-------------------------------------------------------------------------------

@@ -30,6 +30,35 @@ def _import_bom(a) -> int:
     return 0
 
 
+def _seed_inventory(a) -> int:
+    from . import seed_inventory as si
+    from .geometry import load_geometry
+    from .orderdb import OrderDB
+    here = Path.cwd()
+    if not (here / "geometry.json").is_file():
+        print("no geometry.json here (run import-bom first)", file=sys.stderr)
+        return 2
+    g = load_geometry(here / "geometry.json")
+    db = None
+    if not a.dry_run or (here / "order.db").exists():
+        db = OrderDB(here / "order.db")
+        if not a.dry_run:
+            db.init(g)
+    plan = si.plan_seed(g, Path(a.inventory or here), si.run_macinv(a.macinv), db=db)
+    if a.dry_run:
+        out = {"placed": [p["pos"] for p in plan.places], "skipped": plan.skips,
+               "deviations": {p["pos"]: p["deviation"] for p in plan.places if p["deviation"]}}
+    else:
+        out = si.apply_seed(db, here, plan)
+    tag = " (dry run: nothing written)" if a.dry_run else ""
+    print(f"placed {len(out['placed'])}{tag}: {' '.join(out['placed'])}")
+    for name, why in out["skipped"]:
+        print(f"skipped {name}: {why}")
+    for pos, dv in out["deviations"].items():
+        print(f"deviation {pos}: {dv}")
+    return 0
+
+
 def _enable(a) -> int:
     p = Path.cwd() / ".rackpost"
     if a.cmd == "enable":
@@ -381,6 +410,12 @@ def main(argv=None) -> int:
     p.add_argument("--prefix", required=True, help="hostname prefix, e.g. rr101-")
     p.add_argument("--force", action="store_true")
     p.set_defaults(fn=_import_bom)
+    p = sub.add_parser("seed-inventory", help="lab rack: place collected node folders "
+                       "(c2g-ou<NN><l|c|r>-<role> -> post-<mac>/latest) + their offline macinv")
+    p.add_argument("--dry-run", action="store_true")
+    p.add_argument("--inventory", default=None, help="dir holding the node folders (default: here)")
+    p.add_argument("--macinv", default="/opt/flax/bin/macinv")
+    p.set_defaults(fn=_seed_inventory)
     for name in ("enable", "disable"):
         sub.add_parser(name, help=f"{name} serving of this order dir").set_defaults(fn=_enable)
     p = sub.add_parser("serve", help="run the HTTP daemon")
