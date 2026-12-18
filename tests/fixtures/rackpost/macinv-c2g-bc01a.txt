@@ -1,0 +1,29 @@
+latest inventory in post-98039bba5e8e is from 2025-07-25T01:07:54Z (511 days 20:38:21 ago)
+==========
+grep: /export/nodes/c2g/post-98039bba5e8e/latest/ipmitool_mc_info.txt: No such file or directory
+grep: /export/nodes/c2g/post-98039bba5e8e/latest/ipmitool_mc_info.txt: No such file or directory
+BMC Version:  
+BIOS Version: F20_3B08, Release Date: 09/06/2017, BIOS Revision: 5.11, Firmware Revision: 2.0
+System Mfg: Quanta, Product Name: Mono Lake-M.2 SATA 1HY9U9Z0021, UUID: 7686815c-0bca-11e9-ac16-d8c497eaa2b0
+Base Board Serial: 1PL91402435
+Chassis Serial: To be filled by O.E.M.
+Board Mfg: Quanta, Product: Mono Lake-M.2 SATA, Serial: 1PL91402435, Part Number: 31F20MB00Y0
+Processor Version: Intel(R) Xeon(R) CPU D-1581 @ 1.80GHz, Serial: 776V20Y702003
+Memory: 16 GB, DIMM_A0, _Node0_Channel0_Dimm0, 2400 MT/s, Toshiba, 8291A219, KF27000123-001
+Memory: 16 GB, DIMM_A1, _Node0_Channel0_Dimm1, 2400 MT/s, Toshiba, 82301967, KF27000123-001
+Memory: 16 GB, DIMM_B0, _Node0_Channel1_Dimm0, 2400 MT/s, Toshiba, 8161AE9E, KF27000123-001
+Memory: 16 GB, DIMM_B1, _Node0_Channel1_Dimm1, 2400 MT/s, Toshiba, 81942D63, KF27000123-001
+BusID: 01:00.0, Eth MAC: 98:03:9b:ba:5e:8e, Model: "Mellanox MT27710 Family [ConnectX-4 Lx]", SubVendor: pci 0x15b3 "Mellanox Technologies", SubDevice: pci 0x0077 , Interface: pxedev
+BusID: 01:00.0, firmware-version:14.27.2606 (FB_0000000004)
+BusID: 01:00.0, [SN] Serial number: MT1909X12545
+BusID: usb-0000:00:1d.0-1.3.2, firmware-version: CDC Ethernet Device
+Interface: pxedev, ChassisID: mac 00:90:fb:65:ce:84
+Handle_: 43, BusID: 00:1f.2, Device Name: "Broadwell-DE SoC SATA controller", Model: "Intel 8 Series/C220 Series Chipset Family 6-port SATA Controller 1 [AHCI mode]", SubVendor: pci 0x152d "QUANTA Computer Inc", SubDevice: pci 0x89df , Driver: "ahci"
+Handle_: 110, BusID: 04:00.0, Model: "Broadcom / LSI SAS9300-8e", SubVendor: pci 0x1000 "Broadcom / LSI", SubDevice: pci 0x30a0 "SAS9300-8e", Driver: "mpt3sas"
+Handler: 43, BusID: 1:0:0:0, Model: "SAMSUNG MZNTY128", Revision: "100Q", Serial ID: "S2YMNY0J548928", Capacity: 119 GB
+Handler: 86, BusID: nvme0, Model: "Micron 2300 NVMe 512GB", SubVendor: pci 0x1344 "Micron Technology Inc", SubDevice: pci 0x0100 , Serial ID: "213030A4A60D", Capacity: 476 GB
+Handler: 110, BusID: 0:0:0:0, Model: "SEAGATE ST8000NM0185", Revision: "PT51", Serial ID: "ZA1DXMLY", Capacity: 7452 GB
+Handler: 110, BusID: 0:0:1:0, Model: "SEAGATE ST8000NM0185", Revision: "PT51", Serial ID: "ZA1DXCER", Capacity: 7452 GB
+Handler: 110, BusID: 0:0:2:0, Model: "HGST HUH721008AL4200", Revision: "A3Z4", Serial ID: "2SGM1N8J", Capacity: 7452 GB
+Handler: 110, BusID: 0:0:3:0, Model: "HGST HUH721008AL4200", Revision: "A3Z4", Serial ID: "2SGL8ZNJ", Capacity: 7452 GB
+

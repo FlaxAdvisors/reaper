@@ -151,15 +151,23 @@ def components_from_inventory(verbose_text: str) -> list[dict]:
     return out
 
 
-def latest_components(order_dir, db, lr=None) -> list[dict]:
+def latest_components(order_dir, db, lr=None, *, with_imported: bool = True) -> list[dict]:
     """[{pos, kind, model, serial, slot}] of every pos with a Qualify inventory run, from
     its LATEST inventory: order.db's rows when Done read them from that run (source_run),
     else parsed again from that run's macinv-v (no artifact: none). Never an older
     run's parts beside the latest run's chassis serial (a blade reseated and
-    re-qualified after Done, or Done never run)."""
+    re-qualified after Done, or Done never run). A pos with no live inventory run falls
+    back to its IMPORTED one (a lab rack's offline collection) unless with_imported is
+    False (the archive: it records what this pass judged, not 2025 facts)."""
     lr = db.latest_runs() if lr is None else lr
+    live = {k[0] for k in lr if k[1] == INVENTORY_RUNG}
+    imported = db.imported_runs(INVENTORY_RUNG) if with_imported else {}
     out = []
-    for pos in sorted({k[0] for k in lr if k[1] == INVENTORY_RUNG}):
+    for pos in sorted(live | set(imported)):
+        if pos not in live:
+            text = inventory_text(order_dir, lr, pos, imported=imported)
+            out += [{"pos": pos, **c} for c in (components_from_inventory(text) if text else [])]
+            continue
         rid = db.latest_run_id(pos, INVENTORY_RUNG)
         rows = db.components(pos)
         if not rows or any(r["source_run"] != rid for r in rows):
@@ -170,10 +178,12 @@ def latest_components(order_dir, db, lr=None) -> list[dict]:
     return out
 
 
-def inventory_text(order_dir, lr, pos) -> str | None:
+def inventory_text(order_dir, lr, pos, *, imported: dict | None = None) -> str | None:
     """The latest Qualify inventory run's macinv-v artifact for pos (None: no such run,
-    no artifact, or unreadable)."""
-    rel = ((lr.get((pos, INVENTORY_RUNG)) or {}).get("artifacts") or {}).get(INVENTORY_ART)
+    no artifact, or unreadable). `imported` ({pos: run}, OrderDB.imported_runs) is the
+    fallback when lr has no inventory run for pos; callers that judge (Done) omit it."""
+    run = lr.get((pos, INVENTORY_RUNG)) or (imported or {}).get(pos) or {}
+    rel = (run.get("artifacts") or {}).get(INVENTORY_ART)
     if not rel:
         return None
     try:

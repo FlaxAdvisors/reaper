@@ -148,7 +148,7 @@ def payload(g, db, order_dir, *, closed_at: str | None = None) -> dict:
             roles = (("host", "host_mac"), ("bmc", "bmc_mac"))
         roles += (("fabric_a", "fabric_a_mac"), ("fabric_b", "fabric_b_mac"))
         macs += [{"pos": pos, "role": role, "mac": row[col]} for role, col in roles if row[col]]
-    comps = report.latest_components(order_dir, db, lr)
+    comps = report.latest_components(order_dir, db, lr, with_imported=False)
     rungs = [{"pos": r["pos"], "stage": r["stage"], "rung": r["rung"],
               "verdict": r["verdict"], "finished_at": r["finished_at"],
               "artifacts": sorted(r["artifacts"].values())}

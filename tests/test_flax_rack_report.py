@@ -1,5 +1,6 @@
 """flax_rack.report: Done's component list and the customer CSVs."""
 import csv
+import pathlib
 
 import pytest
 
@@ -337,3 +338,41 @@ def test_sales_order_in_csv_names_and_old_name_still_found(rack):
     assert report.csv_path(order_dir, g, "devices").name == new["devices"]
     g.rack = "b"
     assert report.csv_names(g)["devices"] == f"{g.customer}-{g.order}-S-ORD101031-b-devices.csv"
+
+
+# ---- imported (offline) inventory: the parts views read it, a live run wins ----
+_C2G_L22 = (pathlib.Path(__file__).parent / "fixtures/rackpost/macinv-c2g-l22.txt").read_text()
+
+def _imported(order_dir, db, pos, text):
+    rel = f"artifacts/{pos}/inventory-2025-08/macinv-v.txt"
+    (order_dir / rel).parent.mkdir(parents=True, exist_ok=True)
+    (order_dir / rel).write_text(text)
+    return db.add_imported_run(pos, stage="qualify", rung="inventory", detail={},
+                               artifacts={"macinv-v": rel}, at="2025-08-13T18:47:22+00:00")
+
+def test_components_from_imported_run(rack):
+    d, g, db = rack
+    _imported(d, db, "L37", _C2G_L22)
+    rows = [r for r in report.latest_components(d, db) if r["pos"] == "L37"]
+    dimms = [r for r in rows if r["kind"] == "dimm"]
+    assert len(dimms) == 12 and dimms[0]["model"] == "HMA84GR7CJR4N-VK"
+    assert any(r["kind"] == "nic" and r["serial"] == "MT1844X09579" for r in rows)
+
+def test_components_prefer_live_run(rack):
+    d, g, db = rack
+    _imported(d, db, "L37", _C2G_L22)
+    _inventory(d, db, "L37", "Processor Version: Intel(R) Xeon(R) CPU E5-2680 v4 @ 2.40GHz, Serial: X\n")
+    rows = [r for r in report.latest_components(d, db) if r["pos"] == "L37"]
+    assert [r["kind"] for r in rows] == ["cpu"]
+
+def test_components_without_imported_for_archive(rack):
+    d, g, db = rack
+    _imported(d, db, "L37", _C2G_L22)
+    assert report.latest_components(d, db, with_imported=False) == []
+
+def test_inventory_text_imported_only_when_asked(rack):
+    d, g, db = rack
+    _imported(d, db, "L37", _C2G_L22)
+    lr = db.latest_runs()
+    assert report.inventory_text(d, lr, "L37") is None          # Done's call: never 2025 data
+    assert "HMA84GR7CJR4N-VK" in report.inventory_text(d, lr, "L37", imported=db.imported_runs("inventory"))
