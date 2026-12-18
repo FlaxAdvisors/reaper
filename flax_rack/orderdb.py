@@ -59,6 +59,11 @@ CREATE TABLE IF NOT EXISTS stage_start(
 # the current pass's marks: its rows are the runs / waivers with a higher id
 _RUN_AFTER = "COALESCE((SELECT run_after FROM pass ORDER BY id DESC LIMIT 1), 0)"
 _WAIVER_AFTER = "COALESCE((SELECT waiver_after FROM pass ORDER BY id DESC LIMIT 1), 0)"
+# an imported run: hardware facts read OFFLINE (a lab rack's collected node folders, e.g.
+# c2g's 2025-08 macinv -d), never a verdict: every stage/gate/report read below leaves
+# it out; only imported_runs() (the parts views) reads it
+IMPORTED = "imported"
+_LIVE = f"verdict IS NOT '{IMPORTED}'"
 # columns added after Plan 1 shipped: an existing order.db gains them on init
 _ADDED = (("device", "bmc_reachable", "INTEGER"), ("device", "bmc_power", "TEXT"),
           ("device", "bmc_at", "TEXT"))
@@ -178,7 +183,7 @@ class OrderDB:
         never the earlier attempt's results (the gates and reports keep reading them)."""
         rows = self._all(
             "SELECT * FROM run WHERE id IN (SELECT MAX(id) FROM run "
-            f"WHERE id > {_RUN_AFTER} GROUP BY pos, rung)")
+            f"WHERE id > {_RUN_AFTER} AND {_LIVE} GROUP BY pos, rung)")
         out = {(r["pos"], r["rung"]): {
             "id": r["id"], "stage": r["stage"], "status": r["status"], "verdict": r["verdict"],
             "detail": json.loads(r["detail"]) if r["detail"] else None,
@@ -243,7 +248,8 @@ class OrderDB:
 
     def latest_run_id(self, pos, rung) -> int | None:
         """The id of (pos, rung)'s latest run row (the one latest_runs() shows)."""
-        r = self._all(f"SELECT MAX(id) id FROM run WHERE pos=? AND rung=? AND id > {_RUN_AFTER}",
+        r = self._all(f"SELECT MAX(id) id FROM run WHERE pos=? AND rung=? AND id > {_RUN_AFTER} "
+                      f"AND {_LIVE}",
                       (pos, rung))
         return r[0]["id"]
 
@@ -252,7 +258,7 @@ class OrderDB:
         finished_at, artifacts {name: order-dir-relative path}}], by pos, stage, rung."""
         rows = self._all(
             "SELECT * FROM run WHERE id IN (SELECT MAX(id) FROM run "
-            f"WHERE id > {_RUN_AFTER} GROUP BY pos, stage, rung)"
+            f"WHERE id > {_RUN_AFTER} AND {_LIVE} GROUP BY pos, stage, rung)"
             " ORDER BY pos, stage, rung")
         return [{"pos": r["pos"], "stage": r["stage"], "rung": r["rung"],
                  "status": r["status"], "verdict": r["verdict"],
@@ -261,14 +267,34 @@ class OrderDB:
                 for r in rows]
 
     def run_count(self, pos, rung) -> int:
-        return self._all(f"SELECT COUNT(*) n FROM run WHERE pos=? AND rung=? AND id > {_RUN_AFTER}",
+        return self._all(f"SELECT COUNT(*) n FROM run WHERE pos=? AND rung=? AND id > {_RUN_AFTER} "
+                         f"AND {_LIVE}",
                          (pos, rung))[0]["n"]
 
     def runs_all(self) -> list[dict]:
         """Every run row of every pass, oldest first (the process report)."""
         return [{**dict(r), "detail": json.loads(r["detail"]) if r["detail"] else None,
                  "artifacts": json.loads(r["artifacts"]) if r["artifacts"] else {}}
-                for r in self._all("SELECT * FROM run ORDER BY id")]
+                for r in self._all(f"SELECT * FROM run WHERE {_LIVE} ORDER BY id")]
+
+    def add_imported_run(self, pos, *, stage, rung, detail: dict, artifacts: dict, at: str) -> int:
+        """Record hardware facts read offline (IMPORTED, finished at `at`, the collection
+        time); -> its run id. Never a verdict: see IMPORTED."""
+        return self._exec(
+            "INSERT INTO run(pos,stage,rung,status,verdict,detail,artifacts,started_at,finished_at)"
+            " VALUES(?,?,?,'done',?,?,?,?,?)",
+            (pos, stage, rung, IMPORTED, json.dumps(detail), json.dumps(artifacts), at, at)).lastrowid
+
+    def imported_runs(self, rung) -> dict[str, dict]:
+        """{pos: its latest IMPORTED run of `rung`} across every pass (a fact about the
+        hardware: Start fresh does not hide it); same shape as latest_runs() values."""
+        rows = self._all("SELECT * FROM run WHERE id IN (SELECT MAX(id) FROM run WHERE "
+                         "verdict=? AND rung=? GROUP BY pos)", (IMPORTED, rung))
+        return {r["pos"]: {
+            "id": r["id"], "stage": r["stage"], "status": r["status"], "verdict": r["verdict"],
+            "detail": json.loads(r["detail"]) if r["detail"] else None,
+            "artifacts": json.loads(r["artifacts"]) if r["artifacts"] else {},
+            "started_at": r["started_at"], "finished_at": r["finished_at"]} for r in rows}
 
     def mark_interrupted(self) -> int:
         # an interrupted run keeps its row; a new start_run appends a fresh one

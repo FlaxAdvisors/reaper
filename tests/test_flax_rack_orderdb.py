@@ -84,3 +84,42 @@ def test_unplace_and_move(db):
     assert set(db.placements()) == {"L37"}
     kinds = [e["kind"] for e in db.events_all()]
     assert {"place", "move", "unplace"} <= set(kinds)
+
+
+# ---- imported runs (a lab rack's offline inventory, e.g. c2g's 2025-08 collection) ----
+def _imp(db, pos="L37", at="2025-08-13T18:47:22+00:00", **kw):
+    return db.add_imported_run(pos, stage="qualify", rung="inventory",
+                               detail=kw.get("detail", {"source": "macinv -d"}),
+                               artifacts=kw.get("artifacts", {"macinv-v": f"artifacts/{pos}/x.txt"}),
+                               at=at)
+
+def test_imported_run_hidden_from_latest_runs(db):
+    rid = _imp(db)
+    assert ("L37", "inventory") not in db.latest_runs()
+    assert db.latest_run_id("L37", "inventory") is None
+    assert db.run_count("L37", "inventory") == 0
+    assert db.latest_stage_runs() == [] and db.runs_all() == []
+    got = db.imported_runs("inventory")["L37"]
+    assert got["id"] == rid and got["verdict"] == "imported" and got["status"] == "done"
+    assert got["started_at"] == "2025-08-13T18:47:22+00:00"
+    assert got["artifacts"] == {"macinv-v": "artifacts/L37/x.txt"}
+
+def test_imported_run_is_never_a_pass(db):
+    _imp(db)
+    assert db.last_passed(["inventory"]) == {} and db.last_passed(["inventory"], all_passes=True) == {}
+    assert db.ever_passed(["inventory"]) == set()
+
+def test_live_inventory_supersedes_imported(db):
+    _imp(db)
+    live = db.start_run("L37", "qualify", "inventory"); db.finish_run(live, RungResult("pass", {}))
+    assert db.latest_runs()[("L37", "inventory")]["id"] == live
+    assert "L37" in db.imported_runs("inventory")      # the imported fact stays readable
+
+def test_imported_survives_start_fresh(db):
+    _imp(db)
+    db.start_pass("t", "fresh")
+    assert "L37" in db.imported_runs("inventory")
+
+def test_imported_runs_latest_per_pos(db):
+    _imp(db, at="2025-08-01T00:00:00+00:00"); second = _imp(db, at="2025-08-13T00:00:00+00:00")
+    assert db.imported_runs("inventory")["L37"]["id"] == second and db.imported_runs("serial") == {}
